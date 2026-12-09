@@ -61,4 +61,7 @@ function applyPayment(company, { periodEnd, plan } = {}) {
   return { previousStatus, previousPeriodEnd };
 }
 
-module.exports = { addMonthsClamped, computePeriodExtension, applyPayment };
+const INTERVAL_MONTHS = { monthly: 1, quarterly: 3, biannual: 6, annual: 12 };
+const INTERVALS = Object.keys(INTERVAL_MONTHS);
+
+module.exports = { INTERVAL_MONTHS, INTERVALS, addMonthsClamped, computePeriodExtension, applyPayment };

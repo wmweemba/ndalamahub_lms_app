@@ -6,7 +6,7 @@ const { requireAuth, authorizeMinRole } = require('../middleware/auth');
 const { isPlatformAdmin, isLenderSide } = require('../utils/tenantScope');
 const SubscriptionPayment = require('../models/SubscriptionPayment');
 const BillingAuditLog = require('../models/BillingAuditLog');
-const { computePeriodExtension } = require('../utils/subscriptionBilling');
+const { computePeriodExtension, INTERVALS } = require('../utils/subscriptionBilling');
 const { snapshotSubscription, logBillingChange } = require('../utils/billingAudit');
 const { payingLenderId, computeEffectiveStatus } = require('../middleware/subscription');
 
@@ -55,6 +55,14 @@ router.get('/status', requireAuth, async (req, res) => {
       data.plan = lenderCompany.subscription?.plan;
       data.trialEndsAt = lenderCompany.subscription?.trialEndsAt;
       data.currentPeriodEnd = lenderCompany.subscription?.currentPeriodEnd;
+      // Billing config is for lender_admin only (officers/employer roles never see it).
+      if (req.user.role === 'lender_admin') {
+        const b = lenderCompany.subscription?.billing;
+        const configured = b && b.amount > 0 && b.interval;
+        data.billing = configured
+          ? { amount: b.amount, currency: b.currency || 'ZMW', interval: b.interval, selfServeEnabled: !!b.selfServeEnabled }
+          : null;
+      }
     }
 
     res.json({ success: true, data });
@@ -124,6 +132,65 @@ router.put('/:companyId', requireAuth, authorizeMinRole('platform_admin'), async
     res.json({ success: true, message: 'Subscription updated', data: { company } });
   } catch (error) {
     console.error('Update subscription error:', error);
+    res.status(400).json({ success: false, message: error.message });
+  }
+});
+
+// @route   PUT /api/subscriptions/:companyId/billing-config
+// @desc    Full replace of a lender's self-serve billing config (amount and interval required every call)
+// @access  Private (platform_admin)
+router.put('/:companyId/billing-config', requireAuth, authorizeMinRole('platform_admin'), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.companyId)) {
+      return res.status(404).json({ success: false, message: 'Company not found' });
+    }
+    const company = await Company.findById(req.params.companyId);
+    if (!company) {
+      return res.status(404).json({ success: false, message: 'Company not found' });
+    }
+    if (company.type !== 'lender') {
+      return res.status(400).json({ success: false, message: 'Subscription state applies to lender companies only' });
+    }
+
+    const { amount, interval } = req.body || {};
+    const selfServeEnabled = req.body && req.body.selfServeEnabled !== undefined ? req.body.selfServeEnabled : false;
+
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > 1000000) {
+      return res.status(400).json({ success: false, message: 'amount must be a number greater than 0 and at most 1,000,000' });
+    }
+    const roundedAmount = Math.round((amount + Number.EPSILON) * 100) / 100;
+    if (roundedAmount <= 0) {
+      return res.status(400).json({ success: false, message: 'amount must be a number greater than 0 and at most 1,000,000' });
+    }
+    if (!INTERVALS.includes(interval)) {
+      return res.status(400).json({ success: false, message: `Invalid interval. Must be one of: ${INTERVALS.join(', ')}` });
+    }
+    if (typeof selfServeEnabled !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'selfServeEnabled must be a boolean' });
+    }
+
+    const before = snapshotSubscription(company.subscription);
+    company.subscription.billing = {
+      amount: roundedAmount,
+      currency: 'ZMW',
+      interval,
+      selfServeEnabled,
+      updatedAt: new Date()
+    };
+    await company.save();
+
+    await logBillingChange({
+      companyId: company._id,
+      action: 'subscription.billing_config_changed',
+      source: 'admin',
+      performedBy: req.user._id,
+      before,
+      after: snapshotSubscription(company.subscription)
+    });
+
+    res.json({ success: true, message: 'Billing config updated', data: { company } });
+  } catch (error) {
+    console.error('Update billing config error:', error);
     res.status(400).json({ success: false, message: error.message });
   }
 });

@@ -204,11 +204,11 @@ blocked a paying Airtel 057 customer for a week. **Here: validate the ZICTA mobi
 
 | ID | Title | Model | Risk | Depends on | Owns (files) | Status |
 |---|---|---|---|---|---|---|
-| U0 | Card facts + production readiness (William runs) | sonnet | high | — | `~/Dev_Projects/lipila-sandbox-spike/docs/RESULTS.md` (card section), this plan's Log | todo |
-| U1 | MSISDN helper (ZICTA ranges) | sonnet | high | — | `server/utils/msisdn.js`, `server/utils/__tests__/msisdn.test.js` | todo |
-| U2 | Lipila client (mobile money + card + webhook verify) | sonnet | high | — | `server/utils/lipilaClient.js`, `server/utils/__tests__/lipilaClient.test.js`, `server/.env.example` | todo |
-| U3 | Billing config: model, route, audit | sonnet | high | — | `server/models/Company.js` (subscription.billing only), `server/models/BillingAuditLog.js` (action enum + `source` enum), `server/utils/billingAudit.js` (snapshot includes billing), `server/utils/subscriptionBilling.js` (add `INTERVAL_MONTHS`), `server/routes/subscriptions.js` (new handler only), `server/tests/api/billingConfig.test.js` | todo |
-| U4 | Attempt model + ledger fields | sonnet | high | — | `server/models/LipilaCollectionAttempt.js` (new), `server/models/SubscriptionPayment.js`, `server/utils/__tests__/lipilaModels.test.js` | todo |
+| U0 | Card facts + production readiness (William runs) | sonnet | high | — | `~/Dev_Projects/lipila-sandbox-spike/docs/RESULTS.md` (card section), this plan's Log | done (mobile money) |
+| U1 | MSISDN helper (ZICTA ranges) | sonnet | high | — | `server/utils/msisdn.js`, `server/utils/__tests__/msisdn.test.js` | done |
+| U2 | Lipila client (mobile money + card + webhook verify) | sonnet | high | — | `server/utils/lipilaClient.js`, `server/utils/__tests__/lipilaClient.test.js`, `server/.env.example` | done |
+| U3 | Billing config: model, route, audit | sonnet | high | — | `server/models/Company.js` (subscription.billing only), `server/models/BillingAuditLog.js` (action enum + `source` enum), `server/utils/billingAudit.js` (snapshot includes billing), `server/utils/subscriptionBilling.js` (add `INTERVAL_MONTHS`), `server/routes/subscriptions.js` (new handler only), `server/tests/api/billingConfig.test.js` | done |
+| U4 | Attempt model + ledger fields | sonnet | high | — | `server/models/LipilaCollectionAttempt.js` (new), `server/models/SubscriptionPayment.js`, `server/utils/__tests__/lipilaModels.test.js` | done |
 | U5 | Resolver + notifications | sonnet | high | U2 U3 U4 | `server/utils/subscriptionCollection.js` (new), `server/utils/notifyBilling.js` (new), `server/tests/api/subscriptionCollection.test.js` | todo |
 | U6 | Lender billing routes + gate exemption | sonnet | high | U1 U5 U0 | `server/routes/lipilaBilling.js` (new), `server/app.js` (mount only), `server/middleware/subscription.js` (exempt prefix only), `server/tests/api/lipilaBilling.test.js` | todo |
 | U7 | Webhook route (raw body, confirm-before-apply) | sonnet | high | U5 | `server/routes/lipilaWebhook.js` (new), `server/app.js` (mount before body parsers), `server/tests/api/lipilaWebhook.test.js` | todo |
@@ -563,6 +563,32 @@ Seeded logins: use the existing fixture/test-data accounts (`setup-test-data.sh`
 - 2026-12-09 Card paused (Lipila "Do not enable" after a K1 production card payment was debited
   but stayed Pending and uncredited). William approved building **mobile money only**; see the
   banner at the top. Chama360's ZICTA-range MSISDN fix (U1's source) is live as of 71da781.
+- 2026-12-09 **U0 done (mobile money readiness, William).** Wallet "NdalamaHub Subscriptions"
+  exists on the production merchant account; card collection left off. Coolify has
+  `LIPILA_BASE_URL` (production host), `LIPILA_API_KEY` (this wallet's key),
+  `LIPILA_WEBHOOK_SECRET` (merchant-wide), `LIPILA_CALLBACK_URL` =
+  `https://api.ndalamahub.nxhub.online/api/webhooks/lipila/subscriptions` (same URL set as the
+  wallet's webhook in the Lipila dashboard), and `LIPILA_ENABLED=false` (Coolify can't hold an
+  empty value; the code enables only on exactly `'true'`, so `false` equals unset).
+  `LIPILA_TEST_AMOUNT` not set in production. Server egress: IPv4 78.47.128.95, IPv6 present.
+  **IP whitelist not required:** Chama360 and BazaBooks run on the same Coolify server and
+  transact in production without that IP whitelisted on their wallets, so no whitelist entry and
+  no IPv4 forcing in U2. Card constants (`CARD_*`) not derived (card paused). Branch created
+  from 7f65266 (plan-only commit after 4839dc0).
+- 2026-12-09 **U1, U2, U3 done** (Sonnet; Opus reran every test). U1 msisdn 28/28. U2 client
+  is byte-identical to Chama360's production `lipilaClient.js` (it never had card code), 28/28.
+  U3 billing config + audit; full server suite 495/495 incl. hotfix-regressions. **Deviation:**
+  U3 also added `subscription.lastPaymentAttemptAt` to `Company` (U6's race guard; Mongoose strict
+  mode would drop it otherwise). Audit snapshots carry `billing` only when configured, so legacy
+  snapshot tests pass unchanged. Env note: server tests run with `MONGOMS_VERSION=7.0.24` here
+  (the default 7.0.14 binary download times out the 30 s hooks on this connection).
+- 2026-12-09 **U4 done; G1 passed (Opus).** Attempt model per the banner (no `payerPhone` /
+  `checkoutUrl`; `paymentMethod` enum keeps `card` for later; msisdn required for mobile money).
+  Ledger gains `source`, `lipilaAttempt`, `flags`; `recordedBy` optional only for `source: 'lipila'`;
+  `method` enum unchanged. Opus read the client, config route, audit diff and both models; no
+  findings. Notes for later units: U7 passes the raw body as a string to
+  `verifyWebhookSignature`; U6 checks `LIPILA_ENABLED` before any Lipila call. Full server suite
+  508/508.
 
 ## Next session
 

@@ -139,7 +139,17 @@ const companySchema = new mongoose.Schema({
     currentPeriodEnd: Date,
     suspendedAt: Date,
     reminderSentFor: Date, // anchor date the pre-expiry reminder was last sent for (idempotency)
-    notes: String // manual-billing bookkeeping, platform admin only
+    notes: String, // manual-billing bookkeeping, platform admin only
+    // Per-lender self-serve billing config (platform_admin only, via PUT /api/subscriptions/:id/billing-config).
+    // "Configured" means amount > 0 AND interval set; the currency default alone does not make it so.
+    billing: {
+      amount: Number,
+      currency: { type: String, default: 'ZMW' },
+      interval: { type: String, enum: ['monthly', 'quarterly', 'biannual', 'annual'] },
+      selfServeEnabled: { type: Boolean, default: false },
+      updatedAt: Date
+    },
+    lastPaymentAttemptAt: Date // atomic race guard for the Lipila initiate route (not read yet)
   },
   // Public website intake config (Phase 22) — lender companies only.
   // platform_admin-managed; the slug is how the public endpoint resolves a

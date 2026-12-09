@@ -209,7 +209,7 @@ blocked a paying Airtel 057 customer for a week. **Here: validate the ZICTA mobi
 | U2 | Lipila client (mobile money + card + webhook verify) | sonnet | high | — | `server/utils/lipilaClient.js`, `server/utils/__tests__/lipilaClient.test.js`, `server/.env.example` | done |
 | U3 | Billing config: model, route, audit | sonnet | high | — | `server/models/Company.js` (subscription.billing only), `server/models/BillingAuditLog.js` (action enum + `source` enum), `server/utils/billingAudit.js` (snapshot includes billing), `server/utils/subscriptionBilling.js` (add `INTERVAL_MONTHS`), `server/routes/subscriptions.js` (new handler only), `server/tests/api/billingConfig.test.js` | done |
 | U4 | Attempt model + ledger fields | sonnet | high | — | `server/models/LipilaCollectionAttempt.js` (new), `server/models/SubscriptionPayment.js`, `server/utils/__tests__/lipilaModels.test.js` | done |
-| U5 | Resolver + notifications | sonnet | high | U2 U3 U4 | `server/utils/subscriptionCollection.js` (new), `server/utils/notifyBilling.js` (new), `server/tests/api/subscriptionCollection.test.js` | todo |
+| U5 | Resolver + notifications | sonnet | high | U2 U3 U4 | `server/utils/subscriptionCollection.js` (new), `server/utils/notifyBilling.js` (new), `server/tests/api/subscriptionCollection.test.js` | done |
 | U6 | Lender billing routes + gate exemption | sonnet | high | U1 U5 U0 | `server/routes/lipilaBilling.js` (new), `server/app.js` (mount only), `server/middleware/subscription.js` (exempt prefix only), `server/tests/api/lipilaBilling.test.js` | todo |
 | U7 | Webhook route (raw body, confirm-before-apply) | sonnet | high | U5 | `server/routes/lipilaWebhook.js` (new), `server/app.js` (mount before body parsers), `server/tests/api/lipilaWebhook.test.js` | todo |
 | U8 | Sweep job + pending script + simulator | sonnet | high | U5 | `server/jobs/reconcileLipilaAttempts.js`, `server/jobs/runReconcileLipila.js`, `server/jobs/scheduler.js` (one entry), `server/scripts/devSimulateLipilaWebhook.js`, `server/package.json` (scripts), `server/tests/api/reconcileLipila.test.js` | todo |
@@ -589,6 +589,17 @@ Seeded logins: use the existing fixture/test-data accounts (`setup-test-data.sh`
   findings. Notes for later units: U7 passes the raw body as a string to
   `verifyWebhookSignature`; U6 checks `LIPILA_ENABLED` before any Lipila call. Full server suite
   508/508.
+- 2026-12-09 **U5 done; G2 passed (Opus read every line).** Resolver is a fresh
+  implementation of D5 (Chama360's uses transactions, so not ported). Audit + notifications fire
+  only from the call whose `appliedAt: null` update matches. The Lipila-reported amount is kept
+  in `attempt.rawResponse.amount` for re-runs (no schema change). **G2 finding, fixed:** a crash
+  after step 3 followed by a manual payment/Adjust before the sweep would have recomputed and
+  extended twice; `wasAlreadyApplied` now treats a later ledger row with
+  `previousPeriodEnd == row.periodEnd` or an audit row with `before.currentPeriodEnd ==
+  row.periodEnd` as proof of application (tests 5b, 5c). Accepted residuals: a crash between
+  step 4 and the audit write loses that audit row (ledger and attempt remain); a payment that
+  arrives after a platform_admin cancels the lender reactivates it (D6: money that arrived
+  always extends; U6 blocks initiation for cancelled lenders). Full suite 527/527.
 
 ## Next session
 

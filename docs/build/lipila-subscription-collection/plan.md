@@ -1,19 +1,51 @@
 # Build: lipila-subscription-collection
 
-**Goal:** Let a lender's `lender_admin` pay their NdalamaHub subscription themselves, by mobile
-money (Lipila PIN prompt) or by card (Lipila hosted checkout), and have the lender's access
+**Goal:** Let a lender's `lender_admin` pay their NdalamaHub subscription themselves by mobile
+money (Lipila PIN prompt; card is paused, see the banner below), and have the lender's access
 extended automatically. Give the `platform_admin` a per-lender **billing configuration** (fee and
 interval: monthly, quarterly, bi-annual or annual) that drives what the lender is charged and how
 much access each payment buys. Manual billing (Record payment, Adjust, suspensions) stays exactly
 as it is and remains the fallback of record.
 
 **Repo:** /Users/williammweemba/Dev_Projects/ndalamahub_lms_app · **Branch:** build/lipila-subscription-collection · **Base:** 4839dc0 (`main`, 2026-12-09; re-read `git log -1 main` at approval)
-**Status:** planning
+**Status:** approved by William 2026-12-09 for mobile money only (card paused)
 **Written:** 2026-12-09 by Opus. **Orchestration:** Opus orchestrates and reviews every gate and
 every `risk: high` diff; Sonnet implements and reports; Haiku only where tagged.
 
 **First tenant:** Manifi Investments, K300 per month (agreed fee). After this build William sets
 that in the new billing config. Future lenders may have different fees and intervals.
+
+> **SCOPE NOW: MOBILE MONEY ONLY. CARD PAUSED — 2026-12-09. This banner overrides every unit below.**
+> Lipila card collections are broken on their side: a real K1 production card payment (Chama360
+> wallet, reference `c360-k1card-1796818629738`) debited the card but stalled on a blank PrimeNetPay
+> 3-D Secure page; Lipila kept it `Pending`, sent no webhook and never credited the wallet. Lipila
+> (Bruno Chanda, 2026-12-09) confirmed a provider issue they are fixing and said **"Do not enable"**
+> card. Capture: `~/Dev_Projects/lipila-sandbox-spike/docs/RESULTS.md`.
+>
+> Build everything in this plan **except card**. Per unit:
+> - **U0:** production-readiness checklist only (wallet, key, webhook URL, egress IP; card not
+>   needed). Skip all card-facts steps and the K1 card payment. Constants `CARD_*` are not used.
+> - **U2:** port `initiateCollection`, `checkCollectionStatus`, `mapLipilaStatus`,
+>   `classifyFailureReason`, `verifyWebhookSignature`. **Do not add `initiateCardCollection`.**
+>   No `LIPILA_CARD_ENABLED` in `.env.example`.
+> - **U4:** keep `paymentMethod` on the attempt with enum `['mobile_money','card']`, default
+>   `'mobile_money'` (so card is additive later); `msisdn` required. Omit `payerPhone` and
+>   `checkoutUrl`. Ledger `method` enum: leave as is (no `'card'`).
+> - **U6:** `POST /initiate` accepts mobile money only; a body with `paymentMethod: 'card'` returns
+>   `400 INVALID_METHOD`. Drop the card validation, card resume rule and card responses. `GET
+>   /config` has no `cardEnabled`. Ambiguous mobile money stays `201` pending as written.
+> - **U7, U8:** unchanged (they never depended on card). Simulator default `paymentType`
+>   `AirtelMoney`.
+> - **U10:** no method toggle, no card form, no `?lipila=back` handling (no `backUrl` exists
+>   without card). The pay card is the mobile-money flow only; the `?tab=subscription` deep link stays.
+> - **U12:** document card as "not built; Lipila card collections paused 2026-12-09 pending their
+>   provider fix" in `.claude/rules/billing.md`.
+> - **Shipping step 4:** William pays K10 by mobile money only.
+> - **E2E flow 4** (card) is dropped.
+> - **D9/D10** (card switch and card UX) are deferred. When card resumes it gets its own plan,
+>   reusing Chama360's (by then) built card flow and adding design change **C8**: a card can be
+>   charged while Lipila stays `Pending` indefinitely, so stuck card attempts must be visible to the
+>   admin and the customer told to contact support with the reference rather than pay again.
 
 ---
 
@@ -528,6 +560,9 @@ Seeded logins: use the existing fixture/test-data accounts (`setup-test-data.sh`
 
 - 2026-12-09 plan written (Opus). Billing state read from `main` at 4839dc0. Reference
   implementations: Chama360 (Express 5 + Mongoose) and BazaBooks.
+- 2026-12-09 Card paused (Lipila "Do not enable" after a K1 production card payment was debited
+  but stayed Pending and uncredited). William approved building **mobile money only**; see the
+  banner at the top. Chama360's ZICTA-range MSISDN fix (U1's source) is live as of 71da781.
 
 ## Next session
 

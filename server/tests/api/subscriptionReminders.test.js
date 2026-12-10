@@ -199,3 +199,47 @@ describe('Subscription reminders and transition audit (U4)', () => {
     }
   });
 });
+
+describe('Subscription reminder pay link (U11)', () => {
+  const emailTemplates = require('../../utils/emailTemplates');
+  const admin = { firstName: 'Admin', email: 'admin@example.test' };
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const future = new Date(Date.now() + 3 * DAY_MS);
+  const LINK = '/settings?tab=subscription';
+  const LABEL = 'Settings → Subscription';
+  const companyWith = (billing) => ({
+    name: 'Test Lender',
+    subscription: { status: 'active', currentPeriodEnd: future, trialEndsAt: future, ...(billing === undefined ? {} : { billing }) }
+  });
+  const prevAppUrl = process.env.APP_URL;
+  beforeAll(() => { process.env.APP_URL = 'https://app.example.test'; });
+  afterAll(() => { process.env.APP_URL = prevAppUrl; });
+
+  it('renewal_upcoming with selfServeEnabled true includes the pay link', () => {
+    const { html } = emailTemplates.subscriptionNotice(admin, companyWith({ selfServeEnabled: true }), 'renewal_upcoming');
+    expect(html).toContain(LINK);
+    expect(html).toContain(LABEL);
+    expect(html).toContain(`href="https://app.example.test${LINK}"`);
+  });
+
+  it('trial_ending with selfServeEnabled true includes the pay link', () => {
+    const { html } = emailTemplates.subscriptionNotice(admin, companyWith({ selfServeEnabled: true }), 'trial_ending');
+    expect(html).toContain(LINK);
+    expect(html).toContain(LABEL);
+  });
+
+  it('selfServeEnabled false or absent: no pay link, and output matches the no-billing version', () => {
+    for (const kind of ['renewal_upcoming', 'trial_ending']) {
+      const absent = emailTemplates.subscriptionNotice(admin, companyWith(undefined), kind).html;
+      const off = emailTemplates.subscriptionNotice(admin, companyWith({ selfServeEnabled: false }), kind).html;
+      expect(absent).not.toContain(LINK);
+      expect(absent).not.toContain(LABEL);
+      expect(off).toBe(absent);
+    }
+  });
+
+  it('other notice kinds never get the pay link even with selfServeEnabled true', () => {
+    const { html } = emailTemplates.subscriptionNotice(admin, companyWith({ selfServeEnabled: true }), 'read_only');
+    expect(html).not.toContain(LINK);
+  });
+});

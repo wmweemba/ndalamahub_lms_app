@@ -1,6 +1,6 @@
 # Production runbook — NdalamaHub (Manifi)
 
-**Owner:** William (Nexus, platform owner). **Last updated:** 2026-07-29 (Phase 26/27 launch week).
+**Owner:** William (Nexus, platform owner). **Last updated:** 2026-12-10 (Lipila subscription collection added, §4A).
 
 This is the operational reference for the live Manifi production environment — not a build/architecture doc (see `CLAUDE.md` for that). Keep this file current whenever the production setup changes (new env var, new backup target, a second lender onboarded, etc.).
 
@@ -69,9 +69,42 @@ pnpm job:overdue        # markOverdueInstallments — safe to run anytime, idemp
 pnpm job:rollover       # rolloverLoans — idempotent, but don't run casually in production outside the schedule
 pnpm job:subscriptions  # expireSubscriptions
 pnpm job:reminders      # sendPaymentReminders
+pnpm job:lipila --list  # read-only: pending or unapplied Lipila attempts (§4A)
+pnpm job:lipila         # reconcile sweep for Lipila attempts (§4A)
 ```
 
 ---
+
+## 4A. Lipila subscription collection (mobile money)
+
+Lender admins can pay their NdalamaHub subscription by mobile money. Built 2026-12-10. It stays off (`LIPILA_ENABLED` not `true`) until William's K10 production test: a throwaway lender with a K10 monthly config, paid by mobile money, then cancelled. **Card is not built**: Lipila card collections are paused (2026-12-09) pending their provider fix. Design: `docs/DECISIONS.md` (2026-12-09 section). Rules: `.claude/rules/billing.md`.
+
+**Wallet and webhook.** The Lipila wallet is "NdalamaHub Subscriptions" on the production merchant account. Its webhook URL is `https://api.ndalamahub.nxhub.online/api/webhooks/lipila/subscriptions`, which must match the server's `LIPILA_CALLBACK_URL`. No IP whitelist is needed: the server is the same Coolify host that Chama360 and BazaBooks already transact from.
+
+**Env var names** (server service in Coolify; values are never written in docs, commits or chat): `LIPILA_ENABLED`, `LIPILA_BASE_URL` (production host), `LIPILA_API_KEY` (this wallet's key), `LIPILA_WEBHOOK_SECRET` (merchant-wide secret), `LIPILA_CALLBACK_URL` (the webhook URL above).
+
+- **`LIPILA_ENABLED=false` means off.** Only the exact value `true` turns online payment on. Unset and `false` both mean off: initiation returns 503 and lenders see no pay button. The webhook and the sweep still apply money that has already arrived, whatever this value is.
+- **`LIPILA_TEST_AMOUNT` is never set in production.** It overrides the charged amount on dev hosts only, and it must stay unset here.
+- The dev simulator (`server/scripts/devSimulateLipilaWebhook.js`) must never run in production. It refuses to run when `NODE_ENV=production`.
+
+**Per-lender switch.** platform_admin → Settings → Billing → the lender → **Billing setup**: amount, interval (monthly, quarterly, biannual or annual) and the online switch. With online off the lender sees "Contact Nexus". The Billing table's Fee column shows the configured price (for example "K300 / month").
+
+**Enabling a lender:**
+1. Billing setup: set amount and interval, leave online **off** and save.
+2. Confirm the lender's lender_admin sees the Subscription tab with the fee and the access date.
+3. Turn online **on** only when the lender has been told, before their next renewal date.
+
+Manifi Investments is to be configured as K300 per month, monthly, with online off, until the K10 production test has passed.
+
+**Reading stuck attempts.** The lender's attempt is `pending` while Lipila waits for the PIN. A dismissed prompt can stay pending for up to about an hour, so wait before acting.
+- `pnpm job:lipila --list` (read-only) prints every attempt that is still pending or succeeded but not yet applied: reference, company, amount, status, age and masked number.
+- `pnpm job:lipila` runs the reconcile sweep now. It is the same job that runs every 10 minutes, it is idempotent, and it is safe to run at any time. It checks pending attempts with Lipila's check-status, and it applies successes that have not been applied.
+- A pending attempt is failed as `not_found_at_provider` only when Lipila answers check-status with HTTP 404 (no record) and the attempt is over 30 minutes old. If Lipila cannot be reached (timeout, network error, 5xx), the attempt stays pending and every sweep asks again, so a Lipila outage never fails a paid attempt. A long run of pending attempts during an outage is expected; they settle once Lipila answers.
+- The lender's pay card shows a payment as received only after access has actually been extended (`appliedAt` set). Until then it shows as pending.
+- The sweep has no lock, so it follows the same single-instance rule as the other jobs (§4).
+- The applied payments appear in Settings → Billing → View history with Source "Online".
+
+**Never hand-record a payment for an attempt that the sweep can still resolve.** Do not use Record payment or Adjust for a lender while one of their attempts is still pending or unapplied. Run `pnpm job:lipila` first and check `--list` again. If you hand-record it, Lipila's success will extend the subscription a second time, so the lender gets two periods for one payment.
 
 ## 5. One-off maintenance scripts (`server/utils/`)
 

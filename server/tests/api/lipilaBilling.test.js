@@ -261,6 +261,25 @@ describe('Lipila self-serve billing routes (mobile money)', () => {
     expect(new Date(res.body.data.accessUntil).getTime()).toBe(after.getTime());
   });
 
+  it('/attempts/:id reports a confirmed but unapplied success as pending, then finishes applying it', async () => {
+    const a = await seedAttempt({ status: 'success', completedAt: new Date() });
+    expect((await LipilaCollectionAttempt.findById(a._id)).appliedAt).toBeFalsy();
+    const before = (await Company.findById(fx.lenderA._id)).subscription.currentPeriodEnd;
+    const res = await get(fx.lenderAdminA, `/attempts/${a._id}`);
+    expect(res.status).toBe(200);
+    expect(checkCollectionStatus).not.toHaveBeenCalled();
+    expect(res.body.data.status).toBe('success');
+    const after = (await Company.findById(fx.lenderA._id)).subscription.currentPeriodEnd;
+    expect(after.getTime()).toBeGreaterThan(before.getTime());
+    expect(new Date(res.body.data.accessUntil).getTime()).toBe(after.getTime());
+  });
+
+  it('/latest reports an unapplied success as pending', async () => {
+    await seedAttempt({ status: 'success', completedAt: new Date() });
+    const res = await get(fx.lenderAdminA, '/latest');
+    expect(res.body.data.status).toBe('pending');
+  });
+
   it('/attempts/:id does not reconcile a fresh attempt', async () => {
     const a = await seedAttempt();
     const res = await get(fx.lenderAdminA, `/attempts/${a._id}`);

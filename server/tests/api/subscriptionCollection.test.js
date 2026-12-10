@@ -212,6 +212,54 @@ describe('Lipila subscription collection resolver (U5)', () => {
     expect(await SubscriptionPayment.countDocuments({ lenderCompany: co._id })).toBe(1);
   });
 
+  it('6b. a manual payment landing on the same end date is not mistaken for this one', async () => {
+    const P = daysFromNow(10);
+    const E = addMonthsClamped(P, 1);
+    const co = await makeLender({ status: 'active', currentPeriodEnd: E });
+    const at = await makeAttempt(co, { status: 'success' });
+    const row = await SubscriptionPayment.create({
+      lenderCompany: co._id, amount: 300, method: 'mobile_money', reference: at.reference, periodMonths: 1,
+      previousStatus: 'active', previousPeriodEnd: P, periodStart: P, periodEnd: E,
+      source: 'lipila', lipilaAttempt: at._id, flags: []
+    });
+    await SubscriptionPayment.create({
+      lenderCompany: co._id, amount: 300, method: 'cash', reference: 'MANUAL-6B', periodMonths: 1,
+      previousStatus: 'active', previousPeriodEnd: P, periodStart: P, periodEnd: E,
+      source: 'manual', recordedBy: new mongoose.Types.ObjectId()
+    });
+    expect((await applySuccessfulAttempt(at._id)).outcome).toBe('applied');
+    const expected = addMonthsClamped(E, 1);
+    expect((await sub(co)).currentPeriodEnd.getTime()).toBe(expected.getTime());
+    const fresh = await SubscriptionPayment.findById(row._id);
+    expect(fresh.previousPeriodEnd.getTime()).toBe(E.getTime());
+    expect(fresh.periodEnd.getTime()).toBe(expected.getTime());
+  });
+
+  it('6c. a stale in-memory ledger row is re-read before deciding, so a recomputed row is not extended twice', async () => {
+    const P = daysFromNow(10);
+    const M = daysFromNow(40);
+    const recomputedEnd = addMonthsClamped(M, 1);
+    // A concurrent caller already recomputed the row from M and extended the company.
+    const co = await makeLender({ status: 'active', currentPeriodEnd: recomputedEnd });
+    const at = await makeAttempt(co, { status: 'success' });
+    const row = await SubscriptionPayment.create({
+      lenderCompany: co._id, amount: 300, method: 'mobile_money', reference: at.reference, periodMonths: 1,
+      previousStatus: 'active', previousPeriodEnd: M, periodStart: M, periodEnd: recomputedEnd,
+      source: 'lipila', lipilaAttempt: at._id, flags: []
+    });
+    // This caller still holds the pre-recompute copy (from P).
+    const stale = SubscriptionPayment.hydrate({
+      ...row.toObject(), previousPeriodEnd: P, periodStart: P, periodEnd: addMonthsClamped(P, 1)
+    });
+    const spy = jest.spyOn(SubscriptionPayment, 'findOne').mockResolvedValueOnce(stale);
+    try {
+      expect((await applySuccessfulAttempt(at._id)).outcome).toBe('applied');
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await sub(co)).currentPeriodEnd.getTime()).toBe(recomputedEnd.getTime());
+  });
+
   it('7. suspended company is reactivated from now', async () => {
     const co = await makeLender({ status: 'suspended', suspendedAt: daysFromNow(-20), currentPeriodEnd: daysFromNow(-60) });
     const at = await makeAttempt(co);
@@ -318,6 +366,22 @@ describe('Lipila subscription collection resolver (U5)', () => {
       expect((await LipilaCollectionAttempt.findById(at._id)).status).toBe('failed');
     });
 
+    it('unknown (provider unreachable) over 30 minutes stays pending', async () => {
+      const co = await makeLender({ status: 'active', currentPeriodEnd: daysFromNow(10) });
+      const at = await makeAttempt(co);
+      await ageAttempt(at, 120);
+      checkCollectionStatus.mockResolvedValue({ status: 'unknown', raw: null });
+      expect((await reconcileAttempt(at._id)).outcome).toBe('pending');
+      expect((await LipilaCollectionAttempt.findById(at._id)).status).toBe('pending');
+    });
+
+    it('not_found under 30 minutes stays pending', async () => {
+      const co = await makeLender({ status: 'active', currentPeriodEnd: daysFromNow(10) });
+      const at = await makeAttempt(co);
+      checkCollectionStatus.mockResolvedValue({ status: 'not_found', raw: null });
+      expect((await reconcileAttempt(at._id)).outcome).toBe('pending');
+    });
+
     it('unknown under 30 minutes stays pending', async () => {
       const co = await makeLender({ status: 'active', currentPeriodEnd: daysFromNow(10) });
       const at = await makeAttempt(co);
@@ -328,11 +392,11 @@ describe('Lipila subscription collection resolver (U5)', () => {
       expect(fresh.lastCheckedAt).toBeTruthy();
     });
 
-    it('unknown over 30 minutes fails as not_found_at_provider', async () => {
+    it('not_found over 30 minutes fails as not_found_at_provider', async () => {
       const co = await makeLender({ status: 'active', currentPeriodEnd: daysFromNow(10) });
       const at = await makeAttempt(co);
       await ageAttempt(at, 31);
-      checkCollectionStatus.mockResolvedValue({ status: 'unknown', raw: null });
+      checkCollectionStatus.mockResolvedValue({ status: 'not_found', raw: null });
       expect((await reconcileAttempt(at._id)).outcome).toBe('failed');
       const fresh = await LipilaCollectionAttempt.findById(at._id);
       expect(fresh.status).toBe('failed');

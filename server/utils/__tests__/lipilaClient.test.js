@@ -247,9 +247,17 @@ describe('checkCollectionStatus', () => {
     expect(result.status).toBe('unknown');
   });
 
-  it('returns unknown on HTTP 404 with a non-JSON body', async () => {
+  it('returns not_found on HTTP 404 with a non-JSON body', async () => {
     global.fetch = jest.fn().mockResolvedValue(nonJsonResponse(404));
     const result = await checkCollectionStatus({ reference: 'does-not-exist' });
-    expect(result.status).toBe('unknown');
+    expect(result.status).toBe('not_found');
+  });
+
+  it('returns unknown (not not_found) on HTTP 500 or 503', async () => {
+    for (const code of [500, 503]) {
+      global.fetch = jest.fn().mockResolvedValue(nonJsonResponse(code));
+      const result = await checkCollectionStatus({ reference: 'nh-5' });
+      expect(result.status).toBe('unknown');
+    }
   });
 });

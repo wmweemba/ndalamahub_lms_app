@@ -13,9 +13,12 @@ import api from '@/utils/api';
 const inDays = (n) => new Date(Date.now() + n * 24 * 60 * 60 * 1000).toISOString();
 const settle = () => new Promise((r) => setTimeout(r, 50));
 
-function setup(role, status) {
+function setup(role, status, lipila = { enabled: true }) {
   seedUser({ _id: '1', username: 'u1', role });
-  api.get.mockResolvedValue({ data: { data: { exempt: false, ...status } } });
+  api.get.mockImplementation((url) =>
+    url === '/billing/lipila/config'
+      ? Promise.resolve({ data: { data: lipila } })
+      : Promise.resolve({ data: { data: { exempt: false, ...status } } }));
   const { ui } = renderWithProviders(<SubscriptionBanner />);
   render(ui);
 }
@@ -95,6 +98,25 @@ describe('SubscriptionBanner', () => {
     setup('lender_admin', { effectiveStatus: 'read_only' });
     const link = await waitFor(() => screen.getByRole('link', { name: 'Pay now' }));
     expect(link).toHaveAttribute('href', '/settings?tab=subscription');
+  });
+
+  it('hides the Pay now link on the Settings page', async () => {
+    window.history.pushState({}, '', '/settings?tab=subscription');
+    try {
+      setup('lender_admin', { effectiveStatus: 'read_only' });
+      await waitFor(() => screen.getByText('Read-only access'));
+      await settle();
+      expect(screen.queryByRole('link', { name: 'Pay now' })).not.toBeInTheDocument();
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
+  });
+
+  it('hides the Pay now link when online payment is off for the lender', async () => {
+    setup('lender_admin', { effectiveStatus: 'read_only' }, { enabled: false });
+    await waitFor(() => screen.getByText('Read-only access'));
+    await settle();
+    expect(screen.queryByRole('link', { name: 'Pay now' })).not.toBeInTheDocument();
   });
 
   it('shows lender_officer the banner without a Pay now link', async () => {

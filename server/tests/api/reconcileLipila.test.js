@@ -164,10 +164,20 @@ describe('Lipila reconcile sweep (U8)', () => {
     expect(await ledgerCount(co)).toBe(0);
   });
 
-  it('marks a pending older than 30 min failed when check-status reports unknown', async () => {
+  it('keeps a pending older than 30 min pending when Lipila cannot be reached (unknown)', async () => {
+    const co = await makeLender({ status: 'active', currentPeriodEnd: new Date(Date.now() + 10 * DAY) });
+    const at = await makeAttempt(co, { createdAgo: 45 * MIN });
+    checkCollectionStatus.mockResolvedValueOnce({ status: 'unknown', raw: null });
+    const r = await reconcileLipilaAttempts();
+    expect(r.stillPending).toBe(1);
+    expect(r.resolvedFailed).toBe(0);
+    expect((await fresh(at)).status).toBe('pending');
+  });
+
+  it('marks a pending older than 30 min failed when check-status reports not_found', async () => {
     const co = await makeLender({ status: 'active', currentPeriodEnd: new Date(Date.now() + 10 * DAY) });
     const at = await makeAttempt(co, { createdAgo: 31 * MIN });
-    checkCollectionStatus.mockResolvedValueOnce({ status: 'unknown', raw: null });
+    checkCollectionStatus.mockResolvedValueOnce({ status: 'not_found', raw: null });
     const r = await reconcileLipilaAttempts();
     expect(r.resolvedFailed).toBe(1);
     const f = await fresh(at);

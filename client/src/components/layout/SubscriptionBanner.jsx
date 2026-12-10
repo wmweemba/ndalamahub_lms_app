@@ -1,10 +1,11 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import api from '@/utils/api';
 import { getCurrentUser, canSeeBillingBanner, canSeeUpcomingBillingNotice } from '@/utils/roleUtils';
 import { daysUntil } from '@/lib/subscription';
 import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { useLipilaConfig } from '@/components/billing/useLipilaConfig';
 
 const WARNING_DAYS = 7;
 
@@ -35,6 +36,7 @@ function Banner({ tint, title, children, payNow }) {
 
 export function SubscriptionBanner() {
   const currentUser = getCurrentUser();
+  const { pathname } = useLocation();
   const canSee = canSeeBillingBanner(currentUser);
 
   const { data } = useQuery({
@@ -44,10 +46,17 @@ export function SubscriptionBanner() {
     enabled: !!currentUser && canSee,
   });
 
+  // Self-serve payment is exact lender_admin only, and only when online payment is on
+  // for this lender (config 503s or reports enabled: false otherwise).
+  const isLenderAdmin = !!currentUser && currentUser.role === 'lender_admin';
+  const { data: lipila } = useLipilaConfig(isLenderAdmin && !!data && !data.exempt);
+
   if (!canSee || !data || data.exempt) return null;
 
-  // Self-serve payment is exact lender_admin only.
-  const payNow = currentUser.role === 'lender_admin';
+  // Not on Settings: the pay card is a tab there, and SettingsPage reads ?tab= only on
+  // first render, so the link would do nothing from another Settings tab.
+  const onSettings = pathname.startsWith('/settings');
+  const payNow = isLenderAdmin && lipila?.enabled === true && !onSettings;
 
   if (data.effectiveStatus === 'past_due') {
     return (
@@ -88,7 +97,7 @@ export function SubscriptionBanner() {
     if (days >= 0 && days <= WARNING_DAYS) {
       return (
         <Banner tint="info" title="Subscription renews soon" payNow={payNow}>
-          Your subscription runs until <span className="font-mono">{formatDate(data.currentPeriodEnd)}</span>. Arrange payment with Nexus before then to keep uninterrupted access.
+          Your subscription runs until <span className="font-mono">{formatDate(data.currentPeriodEnd)}</span>. Renew before then to keep uninterrupted access.
         </Banner>
       );
     }

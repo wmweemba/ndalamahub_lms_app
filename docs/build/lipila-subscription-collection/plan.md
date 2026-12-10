@@ -215,8 +215,8 @@ blocked a paying Airtel 057 customer for a week. **Here: validate the ZICTA mobi
 | U8 | Sweep job + pending script + simulator | sonnet | high | U5 | `server/jobs/reconcileLipilaAttempts.js`, `server/jobs/runReconcileLipila.js`, `server/jobs/scheduler.js` (one entry), `server/scripts/devSimulateLipilaWebhook.js`, `server/package.json` (scripts), `server/tests/api/reconcileLipila.test.js` | done |
 | U9 | Platform admin UI: billing config | sonnet | low | U3 | `client/src/components/settings/SubscriptionManagement.jsx`, `client/src/components/settings/BillingConfigDialog.jsx` (new), `client/src/components/settings/RecordSubscriptionPaymentDialog.jsx` (prefill only), `client/src/components/settings/SubscriptionHistoryDialog.jsx` (source column only) | done |
 | U10 | Lender UI: Subscription panel + pay card | sonnet | high | U6 | `client/src/components/billing/LenderSubscriptionPanel.jsx` (new), `client/src/components/billing/LipilaPayCard.jsx` (new), `client/src/pages/settings/SettingsPage.jsx` (one tab), `client/src/pages/account/AccountLockedPage.jsx`, `client/src/components/layout/SubscriptionBanner.jsx` (Pay link only), tests beside each | done |
-| U11 | Reminder email: pay link | haiku | low | U6 | `server/utils/emailTemplates.js` (reminder templates only), `server/tests/api/subscriptionReminders.test.js` (append) | todo |
-| U12 | Docs + changelog | haiku | low | all | `CLAUDE.md` (§1 Latest + env list), `.claude/rules/billing.md`, `docs/DECISIONS.md` (append D1–D14 summary), `docs/PRODUCTION_RUNBOOK.md` (Lipila section), `changelog.md` | todo |
+| U11 | Reminder email: pay link | haiku | low | U6 | `server/utils/emailTemplates.js` (reminder templates only), `server/tests/api/subscriptionReminders.test.js` (append) | done |
+| U12 | Docs + changelog | haiku | low | all | `CLAUDE.md` (§1 Latest + env list), `.claude/rules/billing.md`, `docs/DECISIONS.md` (append D1–D14 summary), `docs/PRODUCTION_RUNBOOK.md` (Lipila section), `changelog.md` | done |
 
 U1, U2, U3 and U4 own disjoint files: parallel candidates (max 2 at once). U7 and U8 are
 parallel candidates after U5.
@@ -631,6 +631,32 @@ Seeded logins: use the existing fixture/test-data accounts (`setup-test-data.sh`
   tab content in both its mobile and desktop blocks, so two pay cards mount (one hidden, idle);
   phone prefill reads `currentUser.phone`, which `/auth/me` may not return. Worktree
   `client/node_modules` is a symlink to the main checkout's (git-ignored).
+- 2026-12-10 **U11, U12 done (Opus reviewed).** U11: the 7-day `renewal_upcoming` and
+  `trial_ending` reminders add "Pay online in NdalamaHub: Settings → Subscription" (link to
+  `${APP_URL}/settings?tab=subscription`) only when `selfServeEnabled`; otherwise the email is
+  byte-identical (17/17 reminder tests). U12: billing rules, CLAUDE.md, DECISIONS, runbook §4A,
+  changelog. Opus follow-ups: billing.md `paths` now cover the Lipila files; CLAUDE.md §1
+  worded to stay true after merge; `Company.lastPaymentAttemptAt` comment corrected; runbook
+  date bumped. Accepted: a signed `Failed` webhook marks failed without check-status (per U7
+  brief; a later success still extends under D6). The simulator runs as
+  `node scripts/devSimulateLipilaWebhook.js` (no package script).
+- 2026-12-10 **G4 fixes (Opus, William approved).** Whole-branch review found four money-path
+  issues; all fixed with tests that fail on the old code: (1) `checkCollectionStatus` returns
+  `not_found` only for HTTP 404, `unknown` otherwise; only `not_found` older than 30 min fails an
+  attempt, so a Lipila outage never fails a paid attempt (divergence from Chama360). (2)
+  `/attempts/:id` and `/latest` report success as `pending` until `appliedAt`; reconcile-on-read
+  finishes applying a confirmed success. (3) The miss branch re-reads the ledger row before
+  deciding. (4) `otherRowExplainsDate` stops a same-length manual payment from being mistaken for
+  this one. William's decisions: banner Pay now only when `/billing/lipila/config` says
+  `enabled`; renewal banner copy now "Renew before then…". Server 593/593; client lint 0 errors,
+  build OK, 129/129. **E2E walkthrough passed against a local fake Lipila** (in-memory Mongo,
+  fake on :4010, nothing left localhost): admin billing setup; renewal banner Pay now; pay,
+  pending through a simulated outage (503s), then received with the new date and history row;
+  locked lender pays and Continue reaches the dashboard; self-serve-off lender sees no Pay now.
+  Copy nits fixed after: the locked page says "Pay your subscription below" when the pay card
+  shows (Nexus wording otherwise); the banner hides Pay now on any /settings page (SettingsPage
+  reads `?tab=` only on first render, so the link did nothing from another Settings tab).
+  Client 131/131.
 
 ## Next session
 

@@ -94,3 +94,22 @@ Inputs to phase docs 19–26. The demo (2026-07-21) succeeded; Manifi confirmed 
 - Where the demo environment is hosted for client-facing sessions (current Render/Vercel split vs. a Coolify staging instance pointed at Atlas) — decide when the migration runbook is written.
 - Auth migration approach (see CLAUDE.md Section 8) vs. the per-request `isActive` stopgap — must be decided before real users exist.
 - Penalty interest / late fees for Manifi's product — business decision, raise with Clement; affects go-live product terms.
+
+## Self-serve Lipila subscription collection (locked 2026-12-09, built 2026-12-09/10, branch `build/lipila-subscription-collection`)
+
+Build plan: `docs/build/lipila-subscription-collection/plan.md`. Mobile money only. Card was paused on 2026-12-09 after Lipila's provider-side fault; D9 and D10 are deferred until card resumes.
+
+- **D1 Billing config per lender.** `Company.subscription.billing` holds amount (ZMW, 2 dp), interval (monthly, quarterly, biannual or annual), `selfServeEnabled` (default false) and `updatedAt`. Only `platform_admin` sets it, through `PUT /api/subscriptions/:companyId/billing-config`, and every change is audited. One payment buys `INTERVAL_MONTHS[interval]` months.
+- **D2 Price locked at initiation.** The attempt stores amount, `periodMonths` and interval. A config change never alters an in-flight attempt.
+- **D3 Who pays.** `lender_admin` of that lender only. Status reads are `lender_admin` only too.
+- **D4 Separate attempts collection; the ledger is the financial record.** `LipilaCollectionAttempt` holds provider state. A confirmed success writes one `SubscriptionPayment` row (`source: 'lipila'`, reference = attempt reference) and extends the company.
+- **D5 No transactions, idempotent by construction.** Four steps: mark the attempt success (conditional); insert the ledger row (unique index; a duplicate counts as already recorded); extend the company with a conditional update on `currentPeriodEnd`, with a recompute-and-retry-once path and an already-applied check; set `appliedAt`, which gates the single audit write and notifications. A sweep re-runs steps 2–4 for settled successes with no `appliedAt`. A Lipila ledger row is never deleted. The already-applied check also stops a double extension when a manual payment or Adjust lands between a crash and the sweep.
+- **D6 Money that arrived always extends.** A late success (after the attempt was marked failed) and an amount mismatch both extend and are flagged (`wasLateSuccess`, `amountMismatch`, ledger `flags`).
+- **D7 Webhook is the source of truth; polling is the fallback.** Both use one `resolveAttempt`. The webhook ignores `LIPILA_ENABLED`.
+- **D8 Gate exemption.** `/api/billing/` is exempt from `enforceSubscription`, so a past-due, read-only or suspended lender can still pay. The routes still require login and `lender_admin`.
+- **D9 Kill switches (deferred in part).** Built: `LIPILA_ENABLED` (must be exactly `'true'`) and per-lender `selfServeEnabled`. Deferred: `LIPILA_CARD_ENABLED`, which is card only.
+- **D10 Card UX (deferred).** Not built. When card resumes it gets its own plan, reusing the Chama360 card flow, with a stuck-card rule: a card can be charged while Lipila stays pending, so the customer is told to contact support with the reference, not to pay again.
+- **D11 Manual path untouched.** `POST /payments`, `PUT /:companyId` (Adjust) and the daily job keep their behaviour. The only manual-UI change is prefilling Record payment from the billing config.
+- **D12 Nexus absorbs Lipila fees.** The lender pays the configured amount. Collections go to a separate Lipila wallet, "NdalamaHub Subscriptions", with its own API key and webhook. No IP whitelist is needed (same Coolify server as the other Lipila-using apps).
+- **D13 Claude never initiates real money.** William makes every real payment; read-only status checks are allowed.
+- **D14 Secrets and PII.** Env var names only. MSISDNs are masked (`•••123`) everywhere outside the attempt document. Raw provider failure text never reaches the browser.

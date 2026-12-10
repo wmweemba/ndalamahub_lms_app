@@ -15,7 +15,7 @@ const { checkCollectionStatus } = require('./lipilaClient');
 const { maskMsisdn } = require('./msisdn');
 const { notifyLipilaPayment } = require('./notifyBilling');
 
-const STALE_UNKNOWN_MS = 30 * 60 * 1000;
+const STALE_NOT_FOUND_MS = 30 * 60 * 1000;
 const isFiniteNumber = (v) => typeof v === 'number' && Number.isFinite(v);
 
 async function loadAttempt(attemptId) {
@@ -52,6 +52,23 @@ async function wasAlreadyApplied(companyId, row) {
     })
   ]);
   return !!(ledger || audit);
+}
+
+// The company's date equals row.periodEnd, but that can be a coincidence: a manual
+// payment of the same length, taken from the same starting date, lands on the same day.
+// If another ledger row, made since this attempt started, moved the company from our
+// starting date to our end date, that row explains the date and ours is not applied yet.
+// (Bounded by the attempt, not our row: the manual row may land between our read of the
+// subscription and our ledger insert, so it can be slightly older than our row.)
+async function otherRowExplainsDate(companyId, row, attempt) {
+  const prevFilter = row.previousPeriodEnd ? row.previousPeriodEnd : { $in: [null] };
+  return !!await SubscriptionPayment.exists({
+    lenderCompany: companyId,
+    _id: { $ne: row._id },
+    previousPeriodEnd: prevFilter,
+    periodEnd: row.periodEnd,
+    createdAt: { $gte: attempt.createdAt }
+  });
 }
 
 async function resolveAttempt(attemptId, { status, amount, externalId, identifier, message, raw } = {}) {
@@ -168,10 +185,14 @@ async function applySuccessfulAttempt(attemptId) {
 
   let result = await extendCompany();
   if (result.matchedCount === 0) {
+    // Re-read the row: a concurrent caller may have recomputed it since we loaded it, and
+    // deciding from a stale copy could extend the lender a second time.
+    row = await SubscriptionPayment.findById(row._id);
     const current = await Company.findById(company._id).select('subscription').lean();
     const currentSub = (current && current.subscription) || {};
     const currentEnd = currentSub.currentPeriodEnd ? new Date(currentSub.currentPeriodEnd).getTime() : null;
-    if ((currentEnd !== null && currentEnd === new Date(row.periodEnd).getTime())
+    const datesMatch = currentEnd !== null && currentEnd === new Date(row.periodEnd).getTime();
+    if ((datesMatch && !await otherRowExplainsDate(company._id, row, attempt))
       || await wasAlreadyApplied(company._id, row)) {
       // Already applied (crash after step 3, or a concurrent caller got there first).
     } else {
@@ -263,7 +284,10 @@ async function reconcileAttempt(attemptId) {
       status: 'failed', amount: r.amount, externalId: r.externalId, identifier: r.identifier, message: r.message, raw: r.raw
     });
   }
-  if (r.status === 'unknown' && Date.now() - new Date(attempt.createdAt).getTime() > STALE_UNKNOWN_MS) {
+  // Only a definite 404 from Lipila may fail an attempt, and only once it is old enough
+  // that Lipila should have registered it. 'unknown' (outage, timeout, 5xx) stays pending
+  // and the next sweep asks again.
+  if (r.status === 'not_found' && Date.now() - new Date(attempt.createdAt).getTime() > STALE_NOT_FOUND_MS) {
     return resolveAttempt(attempt._id, { status: 'failed', message: 'not_found_at_provider', raw: r.raw });
   }
   return { outcome: 'pending', attempt: await loadAttempt(attemptId) };

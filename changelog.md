@@ -1,3 +1,35 @@
+# 2026-12-10 (self-serve Lipila mobile-money subscription collection — U0–U12, branch `build/lipila-subscription-collection`)
+
+- **Scope**: branch `build/lipila-subscription-collection`, cut from `main` at 4839dc0, built to `docs/build/lipila-subscription-collection/plan.md` (decisions D1–D14). Mobile money only. Not merged to `main` and not live. William runs a K10 production test before anything is enabled.
+- **Card: paused, not built.** Lipila card collections are broken on their side (provider fault seen 2026-12-09, debited but never credited). No card client code, no `LIPILA_CARD_ENABLED`, no `CARD_*` constants. D9 (card switch) and D10 (card UX) are deferred until card resumes.
+- **U0 — production readiness (William)**: wallet "NdalamaHub Subscriptions" set up, webhook URL and key staged in Coolify, `LIPILA_ENABLED=false`. No IP whitelist needed (same Coolify host as the other Lipila apps).
+- **U1 — MSISDN helper**: validates the ZICTA mobile range (NDC 5x, 7x, 91–99), not an operator list, so new prefixes need no deploy.
+- **U2 — Lipila client**: ported from Chama360 with mobile money and webhook verification only. No card call.
+- **U3 — billing config**: `subscription.billing` on the lender company and `PUT /api/subscriptions/:companyId/billing-config` (platform_admin, audited as `subscription.billing_config_changed`). `INTERVAL_MONTHS` added. `subscription.lastPaymentAttemptAt` added to `Company` as the initiate race guard.
+- **U4 — attempt model and ledger fields**: new `LipilaCollectionAttempt`. `SubscriptionPayment` gains `source`, `lipilaAttempt` and `flags`. `recordedBy` is optional only for Lipila rows. The `method` enum is unchanged.
+- **U5 — resolver and notifications**: `server/utils/subscriptionCollection.js` applies successes idempotently without transactions (D5). `server/utils/notifyBilling.js` sends the payment notification (Telegram, owner email, payer email).
+- **U6 — lender routes and gate exemption**: `/api/billing/lipila/*` (config, initiate, attempts, latest, history), `lender_admin` only, with `/api/billing/` exempt from `enforceSubscription`.
+- **U7 — webhook**: `/api/webhooks/lipila/subscriptions`, mounted in `app.js` before the body parsers, sessions and origin check. A `Successful` is applied only after `check-status` confirms it. Pending or unknown returns 503 so Lipila retries.
+- **U8 — sweep, job and simulator**: `reconcileLipilaAttempts` every 10 minutes. `pnpm job:lipila` and `pnpm job:lipila --list`. Dev-only webhook simulator (local Mongo only, refuses production).
+- **U9 — platform admin UI**: Billing setup dialog (amount, interval, online switch), Fee column, Record payment prefilled from the config, Source column in history.
+- **U10 — lender UI**: Subscription tab (`?tab=subscription`) with the pay card, pay card on the locked page, and "Pay now" in the banner.
+- **U11 — reminder email pay link**: the 7-day renewal and trial-ending reminders add a "Settings → Subscription" link when the lender has self-serve billing enabled. Other emails are unchanged.
+- **U12 — docs**: `CLAUDE.md` (§1, §3, §4), `.claude/rules/billing.md` (new Lipila section), `docs/DECISIONS.md` (D1–D14 summary), `docs/PRODUCTION_RUNBOOK.md` (§4A Lipila section, sweep commands) and this entry.
+- **Bugs found and fixed in review**:
+  - The billing-config audit wrote `performedBy: req.user._id`, which is undefined on `req.user`, so the actor was recorded as null. It is now `req.user.id`, pinned by a test.
+  - Double-credit guard (G2): a crash after the company was extended, followed by a manual payment or Adjust before the sweep, would have extended the lender a second time when the sweep re-ran. `wasAlreadyApplied` now treats ledger and audit evidence of the extension as proof that it was applied (tests 5b and 5c).
+  - Locked page: the success state of the pay card had no way back into the app. `LipilaPayCard` takes a `continueTo` prop, and the locked page passes `/dashboard`.
+- **Accepted residuals**:
+  - A crash between the company extension and the audit write loses that audit row. The ledger row and the attempt remain.
+  - A payment that arrives after a platform_admin cancels a lender reactivates it (D6: money that arrived always extends). Initiation is blocked for cancelled lenders.
+  - A pending attempt older than 90 seconds does not block a new initiate. If the lender pays both prompts, both extend.
+  - A signed `Failed` payload is applied without a check-status call. Only `Successful` is confirmed first.
+  - The simulator's DB-host guard does not match the dev Atlas host label, so it runs only against local Mongo.
+  - The sweep has no lock (single-instance rule, as for the other jobs).
+  - The comment on `subscription.lastPaymentAttemptAt` in `Company.js` says it is not read yet. It is read by the initiate race guard. The comment needs fixing in a later code change.
+- **Tests**: server suite **581/581**, run serially with `MONGOMS_VERSION=7.0.24` and `npx jest --runInBand` (not `pnpm test -- --runInBand`, which pnpm passes through as a path pattern). Client **128/128**, lint with 0 errors, build clean.
+- **Still to do before enabling**: NS-002 audit on the branch, merge to `main`, deploy with `LIPILA_ENABLED` unset, set the Manifi config (K300, monthly, online off), then William's K10 production test by mobile money.
+
 # 2026-10-20 (subscription-billing build — manual billing ledger, reminders, banner rules, billing audit log)
 
 - **Scope**: branch `build/subscription-billing`, units U1–U8 plus one security-review fix-up (U3a), cut from base `76dceb8`, built to `docs/build/subscription-billing/plan.md` (locked decisions D1–D13). Not yet merged to `main`.

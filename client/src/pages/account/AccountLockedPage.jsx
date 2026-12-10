@@ -42,7 +42,9 @@ export default function AccountLockedPage() {
             <p>
               Your organisation's NdalamaHub subscription is inactive
               {status?.effectiveStatus ? ` (${status.effectiveStatus.replace('_', ' ')})` : ''}.
-              Please arrange payment with Nexus to restore access.
+              {showPay
+                ? ' Pay your subscription below to restore access.'
+                : ' Please arrange payment with Nexus to restore access.'}
             </p>
           ) : (
             <p>

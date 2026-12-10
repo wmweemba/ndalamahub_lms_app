@@ -149,7 +149,7 @@ const companySchema = new mongoose.Schema({
       selfServeEnabled: { type: Boolean, default: false },
       updatedAt: Date
     },
-    lastPaymentAttemptAt: Date // atomic race guard for the Lipila initiate route (not read yet)
+    lastPaymentAttemptAt: Date // atomic race guard read and set by POST /api/billing/lipila/initiate
   },
   // Public website intake config (Phase 22) — lender companies only.
   // platform_admin-managed; the slug is how the public endpoint resolves a

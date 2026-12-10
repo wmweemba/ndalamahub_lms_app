@@ -7,14 +7,14 @@ This file describes **current reality only**: what the app is, how to work in it
 - Area detail loads automatically from `.claude/rules/` when you touch matching files: `billing.md`, `auth.md`, `tenancy.md`, `frontend.md`.
 - The full previous version of this file, including its dated state log, is preserved verbatim at `docs/history/CLAUDE-2026-10-21.md` (indexed in `docs/history/README.md`).
 
-**Last updated:** 2026-10-21
+**Last updated:** 2026-12-10
 
 ---
 
 ## 1. Current state
 
 - **Live**: Manifi Investments is the first lender tenant, in production on Coolify since late July 2026 (§4). Real customers arrive via the manifipay.com public intake.
-- **Latest**: the subscription-billing build (manual payment ledger, append-only `BillingAuditLog`, 7-day reminders, role-restricted billing banners) is on `main`. Server 421/421, client 109/109. Detail: `.claude/rules/billing.md`.
+- **Latest**: the subscription-billing build (manual payment ledger, append-only `BillingAuditLog`, 7-day reminders, role-restricted billing banners) is on `main`. Self-serve Lipila mobile-money subscription collection (lender_admin pays by PIN prompt; per-lender fee and interval set by platform_admin) is built but off in production (`LIPILA_ENABLED=false`) until William's K10 production test. Card is not built (Lipila card paused). Detail: `.claude/rules/billing.md`.
 - **Open**: backup restore test (daily Mongo/Postgres backups to Cloudflare at 03:00/04:00 run but were never restored as of 2026-07-29; confirm before relying on them). PWA deferred, plan in `docs/PWA_IMPLEMENTATION_PLAN.md`. UI backlog: `docs/18-post-demo-ui-punchlist.md`.
 - **Accepted gaps**: forgot/reset-password pages have no automated tests (verified manually). NRC-only borrowers without email need admin-mediated password recovery. Reset links depend on `APP_URL` pointing at the client origin.
 
@@ -39,7 +39,7 @@ Nexus (platform owner)
 - **Auth**: server-side sessions (`express-session` + `connect-mongo`). No JWT anywhere. Detail: `.claude/rules/auth.md`.
 - **Email/alerts**: `server/utils/email.js` (Resend) and `server/utils/telegram.js`. Both never throw and no-op with a warning when unconfigured.
 - **Exports**: PDFKit and ExcelJS, working end to end.
-- **Scheduled jobs** (`server/jobs/scheduler.js`, node-cron, Africa/Lusaka; off when `NODE_ENV=test` or `ENABLE_CRON=false`): 01:00 `markOverdueInstallments`, 01:30 `rolloverLoans`, 02:00 `expireSubscriptions`, 08:00 `sendPaymentReminders`. Manual triggers: `pnpm job:overdue | job:rollover | job:subscriptions | job:reminders`. Standalone runner scripts don't load `app.js`, so they must `require()` every model they populate. Single-process assumption: running more than one server instance needs a job lock first.
+- **Scheduled jobs** (`server/jobs/scheduler.js`, node-cron, Africa/Lusaka; off when `NODE_ENV=test` or `ENABLE_CRON=false`): 01:00 `markOverdueInstallments`, 01:30 `rolloverLoans`, 02:00 `expireSubscriptions`, 08:00 `sendPaymentReminders`, and every 10 min `reconcileLipilaAttempts` (Lipila collection sweep). Manual triggers: `pnpm job:overdue | job:rollover | job:subscriptions | job:reminders | job:lipila`. Standalone runner scripts don't load `app.js`, so they must `require()` every model they populate. Single-process assumption: running more than one server instance needs a job lock first.
 
 **Gates**
 - Server: `cd server && pnpm test` (Jest 30, Supertest, `mongodb-memory-server`). Model/utility tests in `server/utils/__tests__/`; every HTTP-level test in `server/tests/api/`, even if a phase doc names another path. On spurious memory-server timeouts, rerun with `--runInBand`.
@@ -53,7 +53,7 @@ Nexus (platform owner)
 - **Production** (Coolify on Hetzner, fresh database, no data migrated): client `https://ndalamahub.nxhub.online`, API `https://api.ndalamahub.nxhub.online`. The client's `VITE_API_URL` must include `/api`. Same parent domain keeps the session cookie first-party. `app.set('trust proxy', 1)` is required behind Coolify's TLS proxy (without it rate limiters bucket every client together). pnpm lockfiles must stay committed. The `uuid` override stays bounded `<12.0.0` (12+ is ESM-only and breaks `exceljs`). Ops: `docs/PRODUCTION_RUNBOOK.md`.
 - **Dev/demo** (permanent): backend on Render (`https://ndalamahub-lms-app.onrender.com`), frontend on Netlify (`https://ndalamahublms.netlify.app/`), both on the Atlas `ndalamahub-prod` cluster, which holds dummy data only and may be written to for verification without asking. The cross-site cookie needs `CROSS_SITE_COOKIE=true` on Render (unset in production). Config was applied and dev confirmed working on 2026-07-29. Locally, `pnpm dev` uses a Vite proxy so no `VITE_API_URL` is needed.
 - **Netlify** `NODE_VERSION` must stay at `20.19.0` or higher (Vite 7 and `@tailwindcss/oxide` fail on older Node).
-- **No secrets** in this file, commits or docs. Use env var names only. Server requires `MONGODB_URI` and `SESSION_SECRET` (boot fails without them). Optional: `PORT`, `NODE_ENV`, `CORS_ORIGIN`, `ENABLE_CRON`, `RESEND_API_KEY`, `FROM_EMAIL`, `FROM_NAME`, `APP_URL`, `OWNER_ALERT_EMAIL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`. See `server/.env.example` and `client/.env.example`.
+- **No secrets** in this file, commits or docs. Use env var names only. Server requires `MONGODB_URI` and `SESSION_SECRET` (boot fails without them). Optional: `PORT`, `NODE_ENV`, `CORS_ORIGIN`, `ENABLE_CRON`, `RESEND_API_KEY`, `FROM_EMAIL`, `FROM_NAME`, `APP_URL`, `OWNER_ALERT_EMAIL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `LIPILA_ENABLED`, `LIPILA_BASE_URL`, `LIPILA_API_KEY`, `LIPILA_WEBHOOK_SECRET`, `LIPILA_CALLBACK_URL`, `LIPILA_TEST_AMOUNT`. See `server/.env.example` and `client/.env.example`.
 - **Deploy notes for any environment with existing loan data** (not production, which started empty): seed the `counters` collection to the current max loan number before first deploy, and run `pnpm job:overdue` once after deploy.
 
 ## 5. Roles

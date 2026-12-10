@@ -60,8 +60,12 @@ async function initiateCollection({ reference, amount, currency, msisdn, narrati
 }
 
 /**
- * @returns {Promise<{ status: 'pending' | 'success' | 'failed' | 'unknown', amount?, currency?, externalId?, identifier?, message?, raw }>}
- *   'unknown' = Lipila has no record of this reference, or the call itself failed.
+ * @returns {Promise<{ status: 'pending' | 'success' | 'failed' | 'not_found' | 'unknown', amount?, currency?, externalId?, identifier?, message?, raw }>}
+ *   'not_found' = Lipila answered HTTP 404: it has no record of this reference.
+ *   'unknown'   = we could not get an answer (network error, timeout, any other
+ *                 non-2xx, unparseable body). Callers must treat it as "still pending",
+ *                 never as a failure: a Lipila outage must not fail a paid attempt.
+ *   Deliberate divergence from Chama360, which folds both cases into 'unknown'.
  *
  * Ported from the Step 0 findings (source plan §3), not guessed:
  *   - A known reference returns HTTP 200 with the SAME shape as the webhook payload
@@ -83,6 +87,7 @@ async function checkCollectionStatus({ reference }) {
     return { status: 'unknown', raw: null };
   }
 
+  if (res.status === 404) return { status: 'not_found', raw: null };
   const body = await res.json().catch(() => null);
   if (!res.ok || !body || typeof body.status !== 'string') {
     return { status: 'unknown', raw: body };

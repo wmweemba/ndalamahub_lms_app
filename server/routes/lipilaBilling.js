@@ -46,9 +46,14 @@ const accessDate = (company) => {
   return s.currentPeriodEnd || s.trialEndsAt || null;
 };
 
+// A confirmed payment is only reported as success once the extension is applied
+// (appliedAt set). Before that the lender would see the old access date, and the locked
+// page's Continue link would bounce back to the lock screen.
+const viewStatus = (attempt) => (attempt.status === 'success' && !attempt.appliedAt ? 'pending' : attempt.status);
+
 const attemptView = (attempt, company) => ({
   attemptId: attempt._id,
-  status: attempt.status,
+  status: viewStatus(attempt),
   paymentMethod: attempt.paymentMethod,
   amount: attempt.amount,
   currency: attempt.currency,
@@ -239,11 +244,13 @@ router.get('/attempts/:id', guards, async (req, res) => {
     if (!attempt) return fail(res, 404, 'NOT_FOUND', 'Payment not found');
 
     const now = Date.now();
-    if (
+    const unappliedSuccess = attempt.status === 'success' && !attempt.appliedAt;
+    if (unappliedSuccess || (
       attempt.status === 'pending' &&
       now - new Date(attempt.createdAt).getTime() > 20000 &&
       (!attempt.lastCheckedAt || now - new Date(attempt.lastCheckedAt).getTime() > 15000)
-    ) {
+    )) {
+      // reconcileAttempt finishes applying a confirmed success (idempotent, appliedAt-gated).
       try {
         await reconcileAttempt(attempt._id);
       } catch (e) {

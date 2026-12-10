@@ -60,6 +60,7 @@ const subscriptionRoutes = require('./routes/subscriptions');
 const collateralRoutes = require('./routes/collateral');
 const publicIntakeRoutes = require('./routes/publicIntake');
 const customerApplicationRoutes = require('./routes/customerApplications');
+const lipilaBillingRoutes = require('./routes/lipilaBilling');
 
 // Subscription/trial gate — applied to every /api/* route before the route
 // mounts below, except the exempt prefixes it defines itself (auth, tickets,
@@ -81,6 +82,7 @@ app.use('/api/subscriptions', subscriptionRoutes);
 app.use('/api/collateral', collateralRoutes);
 app.use('/api/public', publicIntakeRoutes);
 app.use('/api/customer-applications', customerApplicationRoutes);
+app.use('/api/billing/lipila', lipilaBillingRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

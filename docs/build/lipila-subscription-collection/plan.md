@@ -210,7 +210,7 @@ blocked a paying Airtel 057 customer for a week. **Here: validate the ZICTA mobi
 | U3 | Billing config: model, route, audit | sonnet | high | — | `server/models/Company.js` (subscription.billing only), `server/models/BillingAuditLog.js` (action enum + `source` enum), `server/utils/billingAudit.js` (snapshot includes billing), `server/utils/subscriptionBilling.js` (add `INTERVAL_MONTHS`), `server/routes/subscriptions.js` (new handler only), `server/tests/api/billingConfig.test.js` | done |
 | U4 | Attempt model + ledger fields | sonnet | high | — | `server/models/LipilaCollectionAttempt.js` (new), `server/models/SubscriptionPayment.js`, `server/utils/__tests__/lipilaModels.test.js` | done |
 | U5 | Resolver + notifications | sonnet | high | U2 U3 U4 | `server/utils/subscriptionCollection.js` (new), `server/utils/notifyBilling.js` (new), `server/tests/api/subscriptionCollection.test.js` | done |
-| U6 | Lender billing routes + gate exemption | sonnet | high | U1 U5 U0 | `server/routes/lipilaBilling.js` (new), `server/app.js` (mount only), `server/middleware/subscription.js` (exempt prefix only), `server/tests/api/lipilaBilling.test.js` | todo |
+| U6 | Lender billing routes + gate exemption | sonnet | high | U1 U5 U0 | `server/routes/lipilaBilling.js` (new), `server/app.js` (mount only), `server/middleware/subscription.js` (exempt prefix only), `server/tests/api/lipilaBilling.test.js` | done |
 | U7 | Webhook route (raw body, confirm-before-apply) | sonnet | high | U5 | `server/routes/lipilaWebhook.js` (new), `server/app.js` (mount before body parsers), `server/tests/api/lipilaWebhook.test.js` | todo |
 | U8 | Sweep job + pending script + simulator | sonnet | high | U5 | `server/jobs/reconcileLipilaAttempts.js`, `server/jobs/runReconcileLipila.js`, `server/jobs/scheduler.js` (one entry), `server/scripts/devSimulateLipilaWebhook.js`, `server/package.json` (scripts), `server/tests/api/reconcileLipila.test.js` | todo |
 | U9 | Platform admin UI: billing config | sonnet | low | U3 | `client/src/components/settings/SubscriptionManagement.jsx`, `client/src/components/settings/BillingConfigDialog.jsx` (new), `client/src/components/settings/RecordSubscriptionPaymentDialog.jsx` (prefill only), `client/src/components/settings/SubscriptionHistoryDialog.jsx` (source column only) | todo |
@@ -600,6 +600,15 @@ Seeded logins: use the existing fixture/test-data accounts (`setup-test-data.sh`
   step 4 and the audit write loses that audit row (ledger and attempt remain); a payment that
   arrives after a platform_admin cancels the lender reactivates it (D6: money that arrived
   always extends; U6 blocks initiation for cancelled lenders). Full suite 527/527.
+- 2026-12-09 **U6 done (Opus reviewed).** `/api/billing/lipila` config, initiate (mobile money
+  only; `card` → 400 `INVALID_METHOD`), attempts/:id (reconcile-on-read), latest, history;
+  `/api/billing/` exempt from the gate. Code facts that differed from the brief: `authorize()` is
+  hierarchical (lets platform_admin through), so the routes add an exact `lender_admin` guard;
+  `req.user` is `{ id, username, role, company }` (no `_id`, no `email`), so initiate loads the
+  email from `User`. **Fixed U3 bug found here:** billing-config audit wrote `performedBy:
+  req.user._id` (undefined → null); now `req.user.id`, pinned by a test. Accepted: a pending
+  attempt older than 90 s doesn't block a new initiate (per plan); if both prompts are paid, both
+  extend. Full suite 554/554.
 
 ## Next session
 

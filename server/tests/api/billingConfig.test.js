@@ -27,6 +27,7 @@ describe('PUT /api/subscriptions/:companyId/billing-config', () => {
     const rows = await BillingAuditLog.find({ lenderCompany: fx.lenderA._id, action: 'subscription.billing_config_changed' });
     expect(rows).toHaveLength(1);
     expect(rows[0].source).toBe('admin');
+    expect(String(rows[0].performedBy)).toBe(String(fx.platformAdmin._id));
     expect(rows[0].before.billing == null).toBe(true);
     expect(rows[0].after.billing.amount).toBe(300);
     expect(rows[0].changedFields).toContain('billing.amount');

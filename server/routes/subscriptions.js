@@ -183,7 +183,7 @@ router.put('/:companyId/billing-config', requireAuth, authorizeMinRole('platform
       companyId: company._id,
       action: 'subscription.billing_config_changed',
       source: 'admin',
-      performedBy: req.user._id,
+      performedBy: req.user.id,
       before,
       after: snapshotSubscription(company.subscription)
     });

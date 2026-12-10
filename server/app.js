@@ -30,6 +30,12 @@ app.use((req, res, next) => {
     if (req.path.startsWith('/api/public')) return next();
     return globalCors(req, res, next);
 });
+// Lipila webhook: mounted before the JSON parser, mongo-sanitize, sessions,
+// loadUser, originCheck and enforceSubscription. The signature is checked over
+// the exact raw bytes (the route uses express.raw), it is server-to-server so
+// it must not get a session cookie or a CSRF Origin check, and the route ends
+// the response before any later middleware or rate limiter runs.
+app.use('/api/webhooks/lipila', require('./routes/lipilaWebhook'));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
 app.use(require('express-mongo-sanitize')());

@@ -211,8 +211,8 @@ blocked a paying Airtel 057 customer for a week. **Here: validate the ZICTA mobi
 | U4 | Attempt model + ledger fields | sonnet | high | — | `server/models/LipilaCollectionAttempt.js` (new), `server/models/SubscriptionPayment.js`, `server/utils/__tests__/lipilaModels.test.js` | done |
 | U5 | Resolver + notifications | sonnet | high | U2 U3 U4 | `server/utils/subscriptionCollection.js` (new), `server/utils/notifyBilling.js` (new), `server/tests/api/subscriptionCollection.test.js` | done |
 | U6 | Lender billing routes + gate exemption | sonnet | high | U1 U5 U0 | `server/routes/lipilaBilling.js` (new), `server/app.js` (mount only), `server/middleware/subscription.js` (exempt prefix only), `server/tests/api/lipilaBilling.test.js` | done |
-| U7 | Webhook route (raw body, confirm-before-apply) | sonnet | high | U5 | `server/routes/lipilaWebhook.js` (new), `server/app.js` (mount before body parsers), `server/tests/api/lipilaWebhook.test.js` | todo |
-| U8 | Sweep job + pending script + simulator | sonnet | high | U5 | `server/jobs/reconcileLipilaAttempts.js`, `server/jobs/runReconcileLipila.js`, `server/jobs/scheduler.js` (one entry), `server/scripts/devSimulateLipilaWebhook.js`, `server/package.json` (scripts), `server/tests/api/reconcileLipila.test.js` | todo |
+| U7 | Webhook route (raw body, confirm-before-apply) | sonnet | high | U5 | `server/routes/lipilaWebhook.js` (new), `server/app.js` (mount before body parsers), `server/tests/api/lipilaWebhook.test.js` | done |
+| U8 | Sweep job + pending script + simulator | sonnet | high | U5 | `server/jobs/reconcileLipilaAttempts.js`, `server/jobs/runReconcileLipila.js`, `server/jobs/scheduler.js` (one entry), `server/scripts/devSimulateLipilaWebhook.js`, `server/package.json` (scripts), `server/tests/api/reconcileLipila.test.js` | done |
 | U9 | Platform admin UI: billing config | sonnet | low | U3 | `client/src/components/settings/SubscriptionManagement.jsx`, `client/src/components/settings/BillingConfigDialog.jsx` (new), `client/src/components/settings/RecordSubscriptionPaymentDialog.jsx` (prefill only), `client/src/components/settings/SubscriptionHistoryDialog.jsx` (source column only) | todo |
 | U10 | Lender UI: Subscription panel + pay card | sonnet | high | U6 | `client/src/components/billing/LenderSubscriptionPanel.jsx` (new), `client/src/components/billing/LipilaPayCard.jsx` (new), `client/src/pages/settings/SettingsPage.jsx` (one tab), `client/src/pages/account/AccountLockedPage.jsx`, `client/src/components/layout/SubscriptionBanner.jsx` (Pay link only), tests beside each | todo |
 | U11 | Reminder email: pay link | haiku | low | U6 | `server/utils/emailTemplates.js` (reminder templates only), `server/tests/api/subscriptionReminders.test.js` (append) | todo |
@@ -609,6 +609,17 @@ Seeded logins: use the existing fixture/test-data accounts (`setup-test-data.sh`
   req.user._id` (undefined → null); now `req.user.id`, pinned by a test. Accepted: a pending
   attempt older than 90 s doesn't block a new initiate (per plan); if both prompts are paid, both
   extend. Full suite 554/554.
+- 2026-12-10 **U7, U8 done; G3 passed (Opus reviewed).** Webhook mounted after helmet/CORS and
+  before the JSON parser, sanitize, session, loadUser, originCheck and the gate (no cookie set,
+  tested); `Successful` applies only after check-status confirms; pending/unknown 503, errors 500;
+  a signed but unparseable body is 400. Sweep every 10 min: unapplied success >2 min, pending
+  >5 min not checked in 5 min; skips the pending phase when the Lipila API isn't configured (an
+  unconfigured client reports unknown, which would fail real attempts after 30 min).
+  `pnpm job:lipila --list` ran read-only against the Atlas dev cluster (none listed). Simulator
+  is payload-only (posts to localhost); note its DB-host guard matches `ndalamahub-prod`, but the
+  dev Atlas host label is `ndalamahub-lms-app…`, so it refuses that host and runs only against a
+  local Mongo (fails closed; fine for now). Use `npx jest --runInBand`, not
+  `pnpm test -- --runInBand` (pnpm passes it as a path pattern). Full suite serial 581/581.
 
 ## Next session
 

@@ -13,7 +13,8 @@
     "job:overdue": "node jobs/runMarkOverdue.js",
     "job:reminders": "node jobs/runSendReminders.js",
     "job:subscriptions": "node jobs/runExpireSubscriptions.js",
-    "job:rollover": "node jobs/runRollover.js"
+    "job:rollover": "node jobs/runRollover.js",
+    "job:lipila": "node jobs/runReconcileLipila.js"
   },
   "keywords": [],
   "author": "",

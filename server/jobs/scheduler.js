@@ -3,6 +3,7 @@ const markOverdueInstallments = require('./markOverdueInstallments');
 const sendPaymentReminders = require('./sendPaymentReminders');
 const expireSubscriptions = require('./expireSubscriptions');
 const rolloverLoans = require('./rolloverLoans');
+const reconcileLipilaAttempts = require('./reconcileLipilaAttempts');
 
 function startScheduler() {
   // Daily at 01:00 Zambia time
@@ -46,7 +47,17 @@ function startScheduler() {
     }
   }, { timezone: 'Africa/Lusaka' });
 
-  console.log('[cron] scheduler started (markOverdueInstallments daily @ 01:00, rolloverLoans daily @ 01:30, expireSubscriptions daily @ 02:00, sendPaymentReminders daily @ 08:00, Africa/Lusaka)');
+  // Every 10 minutes — safety net for Lipila attempts the webhook missed
+  cron.schedule('*/10 * * * *', async () => {
+    try {
+      const result = await reconcileLipilaAttempts();
+      console.log('[cron] reconcileLipilaAttempts:', result);
+    } catch (error) {
+      console.error('[cron] reconcileLipilaAttempts failed:', error);
+    }
+  }, { timezone: 'Africa/Lusaka' });
+
+  console.log('[cron] scheduler started (markOverdueInstallments daily @ 01:00, rolloverLoans daily @ 01:30, expireSubscriptions daily @ 02:00, sendPaymentReminders daily @ 08:00, reconcileLipilaAttempts every 10 min, Africa/Lusaka)');
 }
 
 module.exports = startScheduler;

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { getCurrentUser } from '@/utils/roleUtils';
@@ -6,15 +7,24 @@ import UserManagement from '@/components/settings/UserManagement';
 import CompanySettings from '@/components/settings/CompanySettings';
 import SystemSettings from '@/components/settings/SystemSettings';
 import SubscriptionManagement from '@/components/settings/SubscriptionManagement';
+import LenderSubscriptionPanel from '@/components/billing/LenderSubscriptionPanel';
 import {
   Users,
   Building2,
   Settings as SettingsIcon,
-  CreditCard
+  CreditCard,
+  Wallet
 } from 'lucide-react';
 
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState('');
+  const [searchParams] = useSearchParams();
+  // Deep link (?tab=subscription from banners and reminder emails). Only the
+  // lender_admin-only tab is honoured; anything else falls back to the default.
+  const [activeTab, setActiveTab] = useState(() =>
+    searchParams.get('tab') === 'subscription' && getCurrentUser()?.role === 'lender_admin'
+      ? 'subscription'
+      : ''
+  );
   // Phase 25: getCurrentUser() reads the same in-memory cache the rest of
   // the app does — this page only renders behind ProtectedRoute, which
   // already guarantees it's hydrated, so no separate /auth/me fetch here.
@@ -38,7 +48,7 @@ export default function SettingsPage() {
   // Set the first available tab when user is loaded
   useEffect(() => {
     if (currentUser && !activeTab) {
-      const available = tabs.filter(tab => hasPermission(tab.requiredRole));
+      const available = tabs.filter(isTabAvailable);
       if (available.length > 0) {
         setActiveTab(available[0].id);
       }
@@ -68,6 +78,14 @@ export default function SettingsPage() {
       requiredRole: 'platform_admin'
     },
     {
+      id: 'subscription',
+      label: 'Subscription',
+      icon: Wallet,
+      description: 'View your access period and pay your subscription',
+      // Exact role match: hasPermission is hierarchical and would admit platform_admin.
+      exactRole: 'lender_admin'
+    },
+    {
       id: 'billing',
       label: 'Billing',
       icon: CreditCard,
@@ -76,7 +94,10 @@ export default function SettingsPage() {
     }
   ];
 
-  const availableTabs = tabs.filter(tab => hasPermission(tab.requiredRole));
+  const isTabAvailable = (tab) =>
+    tab.exactRole ? currentUser?.role === tab.exactRole : hasPermission(tab.requiredRole);
+
+  const availableTabs = tabs.filter(isTabAvailable);
 
   const renderTabContent = () => {
     switch (activeTab) {
@@ -88,6 +109,8 @@ export default function SettingsPage() {
         return <SystemSettings />;
       case 'billing':
         return <SubscriptionManagement />;
+      case 'subscription':
+        return <LenderSubscriptionPanel />;
       default:
         return <UserManagement />;
     }

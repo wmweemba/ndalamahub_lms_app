@@ -90,4 +90,16 @@ describe('SubscriptionBanner', () => {
     await settle();
     expect(screen.queryByText('Trial ending soon')).not.toBeInTheDocument();
   });
+
+  it('shows the Pay now link to lender_admin only', async () => {
+    setup('lender_admin', { effectiveStatus: 'read_only' });
+    const link = await waitFor(() => screen.getByRole('link', { name: 'Pay now' }));
+    expect(link).toHaveAttribute('href', '/settings?tab=subscription');
+  });
+
+  it('shows lender_officer the banner without a Pay now link', async () => {
+    setup('lender_officer', { effectiveStatus: 'past_due' });
+    await waitFor(() => screen.getByText('Payment overdue'));
+    expect(screen.queryByRole('link', { name: 'Pay now' })).not.toBeInTheDocument();
+  });
 });

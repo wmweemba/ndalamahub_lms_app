@@ -77,6 +77,7 @@ function PaymentsTable({ companyId }) {
             <th className="py-2 pr-4 text-xs font-medium">Date recorded</th>
             <th className="py-2 pr-4 text-xs font-medium text-right">Amount</th>
             <th className="py-2 pr-4 text-xs font-medium">Method</th>
+            <th className="py-2 pr-4 text-xs font-medium">Source</th>
             <th className="py-2 pr-4 text-xs font-medium">Reference</th>
             <th className="py-2 pr-4 text-xs font-medium">Period</th>
             <th className="py-2 text-xs font-medium">Recorded by</th>
@@ -88,6 +89,7 @@ function PaymentsTable({ companyId }) {
               <td className="py-3 pr-4 font-mono">{formatDate(p.createdAt)}</td>
               <td className="py-3 pr-4 font-mono text-right">{formatCurrency(p.amount)}</td>
               <td className="py-3 pr-4">{METHOD_LABEL[p.method] || p.method}</td>
+              <td className="py-3 pr-4">{p.source === 'lipila' ? 'Online' : 'Manual'}</td>
               <td className="py-3 pr-4 font-mono">{p.reference || '—'}</td>
               <td className="py-3 pr-4 font-mono whitespace-nowrap">
                 {formatDate(p.periodStart)} → {formatDate(p.periodEnd)}

@@ -213,8 +213,8 @@ blocked a paying Airtel 057 customer for a week. **Here: validate the ZICTA mobi
 | U6 | Lender billing routes + gate exemption | sonnet | high | U1 U5 U0 | `server/routes/lipilaBilling.js` (new), `server/app.js` (mount only), `server/middleware/subscription.js` (exempt prefix only), `server/tests/api/lipilaBilling.test.js` | done |
 | U7 | Webhook route (raw body, confirm-before-apply) | sonnet | high | U5 | `server/routes/lipilaWebhook.js` (new), `server/app.js` (mount before body parsers), `server/tests/api/lipilaWebhook.test.js` | done |
 | U8 | Sweep job + pending script + simulator | sonnet | high | U5 | `server/jobs/reconcileLipilaAttempts.js`, `server/jobs/runReconcileLipila.js`, `server/jobs/scheduler.js` (one entry), `server/scripts/devSimulateLipilaWebhook.js`, `server/package.json` (scripts), `server/tests/api/reconcileLipila.test.js` | done |
-| U9 | Platform admin UI: billing config | sonnet | low | U3 | `client/src/components/settings/SubscriptionManagement.jsx`, `client/src/components/settings/BillingConfigDialog.jsx` (new), `client/src/components/settings/RecordSubscriptionPaymentDialog.jsx` (prefill only), `client/src/components/settings/SubscriptionHistoryDialog.jsx` (source column only) | todo |
-| U10 | Lender UI: Subscription panel + pay card | sonnet | high | U6 | `client/src/components/billing/LenderSubscriptionPanel.jsx` (new), `client/src/components/billing/LipilaPayCard.jsx` (new), `client/src/pages/settings/SettingsPage.jsx` (one tab), `client/src/pages/account/AccountLockedPage.jsx`, `client/src/components/layout/SubscriptionBanner.jsx` (Pay link only), tests beside each | todo |
+| U9 | Platform admin UI: billing config | sonnet | low | U3 | `client/src/components/settings/SubscriptionManagement.jsx`, `client/src/components/settings/BillingConfigDialog.jsx` (new), `client/src/components/settings/RecordSubscriptionPaymentDialog.jsx` (prefill only), `client/src/components/settings/SubscriptionHistoryDialog.jsx` (source column only) | done |
+| U10 | Lender UI: Subscription panel + pay card | sonnet | high | U6 | `client/src/components/billing/LenderSubscriptionPanel.jsx` (new), `client/src/components/billing/LipilaPayCard.jsx` (new), `client/src/pages/settings/SettingsPage.jsx` (one tab), `client/src/pages/account/AccountLockedPage.jsx`, `client/src/components/layout/SubscriptionBanner.jsx` (Pay link only), tests beside each | done |
 | U11 | Reminder email: pay link | haiku | low | U6 | `server/utils/emailTemplates.js` (reminder templates only), `server/tests/api/subscriptionReminders.test.js` (append) | todo |
 | U12 | Docs + changelog | haiku | low | all | `CLAUDE.md` (§1 Latest + env list), `.claude/rules/billing.md`, `docs/DECISIONS.md` (append D1–D14 summary), `docs/PRODUCTION_RUNBOOK.md` (Lipila section), `changelog.md` | todo |
 
@@ -620,6 +620,17 @@ Seeded logins: use the existing fixture/test-data accounts (`setup-test-data.sh`
   dev Atlas host label is `ndalamahub-lms-app…`, so it refuses that host and runs only against a
   local Mongo (fails closed; fine for now). Use `npx jest --runInBand`, not
   `pnpm test -- --runInBand` (pnpm passes it as a path pattern). Full suite serial 581/581.
+- 2026-12-10 **U9, U10 done (Opus reviewed; client lint 0 errors, build, 128/128 tests).**
+  U9: Fee column, "Billing setup" dialog (native `role="switch"`, no shadcn switch exists),
+  Record payment prefill, Source column. U10 (mobile money only): exact-`lender_admin`
+  Subscription tab with `?tab=subscription`, `LenderSubscriptionPanel`, `LipilaPayCard`
+  (3 s chained poll, 150 s timeout), locked-page pay card (hydrates the user itself, since that
+  page sits outside ProtectedRoute), banner "Pay now" (also on "Trial ending soon").
+  **Opus fix:** the locked page's success state had no way back into the app; `LipilaPayCard`
+  takes `continueTo` and the locked page passes `/dashboard`. Notes for E2E: SettingsPage renders
+  tab content in both its mobile and desktop blocks, so two pay cards mount (one hidden, idle);
+  phone prefill reads `currentUser.phone`, which `/auth/me` may not return. Worktree
+  `client/node_modules` is a symlink to the main checkout's (git-ignored).
 
 ## Next session
 

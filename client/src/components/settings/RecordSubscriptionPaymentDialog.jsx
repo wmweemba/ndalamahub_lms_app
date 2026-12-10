@@ -30,6 +30,8 @@ const METHOD_OPTIONS = [
   { value: 'other', label: 'Other' },
 ];
 
+const INTERVAL_MONTHS = { monthly: 1, quarterly: 3, biannual: 6, annual: 12 };
+
 const PERIOD_OPTIONS = [
   { value: '1', label: '1 month' },
   { value: '3', label: '3 months' },
@@ -40,11 +42,13 @@ const PERIOD_OPTIONS = [
 
 export default function RecordSubscriptionPaymentDialog({ company, onClose }) {
   const queryClient = useQueryClient();
+  const billing = company.subscription?.billing;
+  const prefillMonths = billing ? INTERVAL_MONTHS[billing.interval] : null;
   const [formData, setFormData] = useState({
-    amount: '',
+    amount: billing?.amount ? String(billing.amount) : '',
     method: 'mobile_money',
     reference: '',
-    period: '1',
+    period: prefillMonths ? String(prefillMonths) : '1',
     customEnd: '',
     plan: company.subscription?.plan || 'standard',
     note: '',

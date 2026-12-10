@@ -1,7 +1,9 @@
 const mongoose = require('mongoose');
 
-// Financial ledger of manual subscription payments recorded by a platform_admin.
-// Append-only by convention: no update/delete routes exist.
+// Ledger of subscription payments: manual (recorded by a platform_admin) or automated
+// Lipila collections. Append-only by convention (no update/delete routes). The only
+// in-code update is the Lipila resolver's single period-field correction when a
+// concurrent manual payment moved the access date (documented in .claude/rules/billing.md later).
 const subscriptionPaymentSchema = new mongoose.Schema({
   lenderCompany: {
     type: mongoose.Schema.Types.ObjectId,
@@ -37,8 +39,11 @@ const subscriptionPaymentSchema = new mongoose.Schema({
   recordedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
-  }
+    required: function () { return this.source !== 'lipila'; }
+  },
+  source: { type: String, enum: ['manual', 'lipila'], default: 'manual' },
+  lipilaAttempt: { type: mongoose.Schema.Types.ObjectId, ref: 'LipilaCollectionAttempt' },
+  flags: [String]
 }, {
   timestamps: true
 });

@@ -3,6 +3,18 @@ const BillingAuditLog = require('../models/BillingAuditLog');
 const KEYS = ['status', 'plan', 'trialEndsAt', 'currentPeriodEnd', 'suspendedAt', 'notes'];
 const DATE_KEYS = ['trialEndsAt', 'currentPeriodEnd', 'suspendedAt'];
 
+const BILLING_KEYS = ['amount', 'currency', 'interval', 'selfServeEnabled'];
+
+function snapshotBilling(b) {
+  if (!b) return null;
+  const hasAmount = b.amount !== undefined && b.amount !== null;
+  const hasInterval = b.interval !== undefined && b.interval !== null && b.interval !== '';
+  if (!hasAmount && !hasInterval && b.selfServeEnabled !== true) return null;
+  const out = {};
+  for (const k of BILLING_KEYS) out[k] = b[k] === undefined ? null : b[k];
+  return out;
+}
+
 function snapshotSubscription(subscription) {
   const src = subscription && typeof subscription.toObject === 'function'
     ? subscription.toObject()
@@ -17,12 +29,22 @@ function snapshotSubscription(subscription) {
     }
     out[k] = v;
   }
+  // Only present when billing is configured, so legacy snapshots keep their shape.
+  const billing = snapshotBilling(src.billing);
+  if (billing) out.billing = billing;
   return out;
 }
 
 function diffSnapshots(before, after) {
   const b = before || {};
   const a = after || {};
+  const billingChanged = BILLING_KEYS
+    .filter((k) => {
+      const x = b.billing && b.billing[k] != null ? b.billing[k] : null;
+      const y = a.billing && a.billing[k] != null ? a.billing[k] : null;
+      return x !== y;
+    })
+    .map((k) => `billing.${k}`);
   return KEYS.filter((k) => {
     const x = b[k] == null || b[k] === '' ? null : b[k];
     const y = a[k] == null || a[k] === '' ? null : a[k];
@@ -31,7 +53,7 @@ function diffSnapshots(before, after) {
       return new Date(x).getTime() !== new Date(y).getTime();
     }
     return x !== y;
-  });
+  }).concat(billingChanged);
 }
 
 async function logBillingChange({ companyId, action, source, performedBy = null, before, after, meta = {} } = {}) {

@@ -30,6 +30,12 @@ app.use((req, res, next) => {
     if (req.path.startsWith('/api/public')) return next();
     return globalCors(req, res, next);
 });
+// Lipila webhook: mounted before the JSON parser, mongo-sanitize, sessions,
+// loadUser, originCheck and enforceSubscription. The signature is checked over
+// the exact raw bytes (the route uses express.raw), it is server-to-server so
+// it must not get a session cookie or a CSRF Origin check, and the route ends
+// the response before any later middleware or rate limiter runs.
+app.use('/api/webhooks/lipila', require('./routes/lipilaWebhook'));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
 app.use(require('express-mongo-sanitize')());
@@ -60,6 +66,7 @@ const subscriptionRoutes = require('./routes/subscriptions');
 const collateralRoutes = require('./routes/collateral');
 const publicIntakeRoutes = require('./routes/publicIntake');
 const customerApplicationRoutes = require('./routes/customerApplications');
+const lipilaBillingRoutes = require('./routes/lipilaBilling');
 
 // Subscription/trial gate — applied to every /api/* route before the route
 // mounts below, except the exempt prefixes it defines itself (auth, tickets,
@@ -81,6 +88,7 @@ app.use('/api/subscriptions', subscriptionRoutes);
 app.use('/api/collateral', collateralRoutes);
 app.use('/api/public', publicIntakeRoutes);
 app.use('/api/customer-applications', customerApplicationRoutes);
+app.use('/api/billing/lipila', lipilaBillingRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

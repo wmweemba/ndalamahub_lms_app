@@ -204,19 +204,19 @@ blocked a paying Airtel 057 customer for a week. **Here: validate the ZICTA mobi
 
 | ID | Title | Model | Risk | Depends on | Owns (files) | Status |
 |---|---|---|---|---|---|---|
-| U0 | Card facts + production readiness (William runs) | sonnet | high | — | `~/Dev_Projects/lipila-sandbox-spike/docs/RESULTS.md` (card section), this plan's Log | todo |
-| U1 | MSISDN helper (ZICTA ranges) | sonnet | high | — | `server/utils/msisdn.js`, `server/utils/__tests__/msisdn.test.js` | todo |
-| U2 | Lipila client (mobile money + card + webhook verify) | sonnet | high | — | `server/utils/lipilaClient.js`, `server/utils/__tests__/lipilaClient.test.js`, `server/.env.example` | todo |
-| U3 | Billing config: model, route, audit | sonnet | high | — | `server/models/Company.js` (subscription.billing only), `server/models/BillingAuditLog.js` (action enum + `source` enum), `server/utils/billingAudit.js` (snapshot includes billing), `server/utils/subscriptionBilling.js` (add `INTERVAL_MONTHS`), `server/routes/subscriptions.js` (new handler only), `server/tests/api/billingConfig.test.js` | todo |
-| U4 | Attempt model + ledger fields | sonnet | high | — | `server/models/LipilaCollectionAttempt.js` (new), `server/models/SubscriptionPayment.js`, `server/utils/__tests__/lipilaModels.test.js` | todo |
-| U5 | Resolver + notifications | sonnet | high | U2 U3 U4 | `server/utils/subscriptionCollection.js` (new), `server/utils/notifyBilling.js` (new), `server/tests/api/subscriptionCollection.test.js` | todo |
-| U6 | Lender billing routes + gate exemption | sonnet | high | U1 U5 U0 | `server/routes/lipilaBilling.js` (new), `server/app.js` (mount only), `server/middleware/subscription.js` (exempt prefix only), `server/tests/api/lipilaBilling.test.js` | todo |
-| U7 | Webhook route (raw body, confirm-before-apply) | sonnet | high | U5 | `server/routes/lipilaWebhook.js` (new), `server/app.js` (mount before body parsers), `server/tests/api/lipilaWebhook.test.js` | todo |
-| U8 | Sweep job + pending script + simulator | sonnet | high | U5 | `server/jobs/reconcileLipilaAttempts.js`, `server/jobs/runReconcileLipila.js`, `server/jobs/scheduler.js` (one entry), `server/scripts/devSimulateLipilaWebhook.js`, `server/package.json` (scripts), `server/tests/api/reconcileLipila.test.js` | todo |
-| U9 | Platform admin UI: billing config | sonnet | low | U3 | `client/src/components/settings/SubscriptionManagement.jsx`, `client/src/components/settings/BillingConfigDialog.jsx` (new), `client/src/components/settings/RecordSubscriptionPaymentDialog.jsx` (prefill only), `client/src/components/settings/SubscriptionHistoryDialog.jsx` (source column only) | todo |
-| U10 | Lender UI: Subscription panel + pay card | sonnet | high | U6 | `client/src/components/billing/LenderSubscriptionPanel.jsx` (new), `client/src/components/billing/LipilaPayCard.jsx` (new), `client/src/pages/settings/SettingsPage.jsx` (one tab), `client/src/pages/account/AccountLockedPage.jsx`, `client/src/components/layout/SubscriptionBanner.jsx` (Pay link only), tests beside each | todo |
-| U11 | Reminder email: pay link | haiku | low | U6 | `server/utils/emailTemplates.js` (reminder templates only), `server/tests/api/subscriptionReminders.test.js` (append) | todo |
-| U12 | Docs + changelog | haiku | low | all | `CLAUDE.md` (§1 Latest + env list), `.claude/rules/billing.md`, `docs/DECISIONS.md` (append D1–D14 summary), `docs/PRODUCTION_RUNBOOK.md` (Lipila section), `changelog.md` | todo |
+| U0 | Card facts + production readiness (William runs) | sonnet | high | — | `~/Dev_Projects/lipila-sandbox-spike/docs/RESULTS.md` (card section), this plan's Log | done (mobile money) |
+| U1 | MSISDN helper (ZICTA ranges) | sonnet | high | — | `server/utils/msisdn.js`, `server/utils/__tests__/msisdn.test.js` | done |
+| U2 | Lipila client (mobile money + card + webhook verify) | sonnet | high | — | `server/utils/lipilaClient.js`, `server/utils/__tests__/lipilaClient.test.js`, `server/.env.example` | done |
+| U3 | Billing config: model, route, audit | sonnet | high | — | `server/models/Company.js` (subscription.billing only), `server/models/BillingAuditLog.js` (action enum + `source` enum), `server/utils/billingAudit.js` (snapshot includes billing), `server/utils/subscriptionBilling.js` (add `INTERVAL_MONTHS`), `server/routes/subscriptions.js` (new handler only), `server/tests/api/billingConfig.test.js` | done |
+| U4 | Attempt model + ledger fields | sonnet | high | — | `server/models/LipilaCollectionAttempt.js` (new), `server/models/SubscriptionPayment.js`, `server/utils/__tests__/lipilaModels.test.js` | done |
+| U5 | Resolver + notifications | sonnet | high | U2 U3 U4 | `server/utils/subscriptionCollection.js` (new), `server/utils/notifyBilling.js` (new), `server/tests/api/subscriptionCollection.test.js` | done |
+| U6 | Lender billing routes + gate exemption | sonnet | high | U1 U5 U0 | `server/routes/lipilaBilling.js` (new), `server/app.js` (mount only), `server/middleware/subscription.js` (exempt prefix only), `server/tests/api/lipilaBilling.test.js` | done |
+| U7 | Webhook route (raw body, confirm-before-apply) | sonnet | high | U5 | `server/routes/lipilaWebhook.js` (new), `server/app.js` (mount before body parsers), `server/tests/api/lipilaWebhook.test.js` | done |
+| U8 | Sweep job + pending script + simulator | sonnet | high | U5 | `server/jobs/reconcileLipilaAttempts.js`, `server/jobs/runReconcileLipila.js`, `server/jobs/scheduler.js` (one entry), `server/scripts/devSimulateLipilaWebhook.js`, `server/package.json` (scripts), `server/tests/api/reconcileLipila.test.js` | done |
+| U9 | Platform admin UI: billing config | sonnet | low | U3 | `client/src/components/settings/SubscriptionManagement.jsx`, `client/src/components/settings/BillingConfigDialog.jsx` (new), `client/src/components/settings/RecordSubscriptionPaymentDialog.jsx` (prefill only), `client/src/components/settings/SubscriptionHistoryDialog.jsx` (source column only) | done |
+| U10 | Lender UI: Subscription panel + pay card | sonnet | high | U6 | `client/src/components/billing/LenderSubscriptionPanel.jsx` (new), `client/src/components/billing/LipilaPayCard.jsx` (new), `client/src/pages/settings/SettingsPage.jsx` (one tab), `client/src/pages/account/AccountLockedPage.jsx`, `client/src/components/layout/SubscriptionBanner.jsx` (Pay link only), tests beside each | done |
+| U11 | Reminder email: pay link | haiku | low | U6 | `server/utils/emailTemplates.js` (reminder templates only), `server/tests/api/subscriptionReminders.test.js` (append) | done |
+| U12 | Docs + changelog | haiku | low | all | `CLAUDE.md` (§1 Latest + env list), `.claude/rules/billing.md`, `docs/DECISIONS.md` (append D1–D14 summary), `docs/PRODUCTION_RUNBOOK.md` (Lipila section), `changelog.md` | done |
 
 U1, U2, U3 and U4 own disjoint files: parallel candidates (max 2 at once). U7 and U8 are
 parallel candidates after U5.
@@ -563,6 +563,100 @@ Seeded logins: use the existing fixture/test-data accounts (`setup-test-data.sh`
 - 2026-12-09 Card paused (Lipila "Do not enable" after a K1 production card payment was debited
   but stayed Pending and uncredited). William approved building **mobile money only**; see the
   banner at the top. Chama360's ZICTA-range MSISDN fix (U1's source) is live as of 71da781.
+- 2026-12-09 **U0 done (mobile money readiness, William).** Wallet "NdalamaHub Subscriptions"
+  exists on the production merchant account; card collection left off. Coolify has
+  `LIPILA_BASE_URL` (production host), `LIPILA_API_KEY` (this wallet's key),
+  `LIPILA_WEBHOOK_SECRET` (merchant-wide), `LIPILA_CALLBACK_URL` =
+  `https://api.ndalamahub.nxhub.online/api/webhooks/lipila/subscriptions` (same URL set as the
+  wallet's webhook in the Lipila dashboard), and `LIPILA_ENABLED=false` (Coolify can't hold an
+  empty value; the code enables only on exactly `'true'`, so `false` equals unset).
+  `LIPILA_TEST_AMOUNT` not set in production. Server egress: IPv4 78.47.128.95, IPv6 present.
+  **IP whitelist not required:** Chama360 and BazaBooks run on the same Coolify server and
+  transact in production without that IP whitelisted on their wallets, so no whitelist entry and
+  no IPv4 forcing in U2. Card constants (`CARD_*`) not derived (card paused). Branch created
+  from 7f65266 (plan-only commit after 4839dc0).
+- 2026-12-09 **U1, U2, U3 done** (Sonnet; Opus reran every test). U1 msisdn 28/28. U2 client
+  is byte-identical to Chama360's production `lipilaClient.js` (it never had card code), 28/28.
+  U3 billing config + audit; full server suite 495/495 incl. hotfix-regressions. **Deviation:**
+  U3 also added `subscription.lastPaymentAttemptAt` to `Company` (U6's race guard; Mongoose strict
+  mode would drop it otherwise). Audit snapshots carry `billing` only when configured, so legacy
+  snapshot tests pass unchanged. Env note: server tests run with `MONGOMS_VERSION=7.0.24` here
+  (the default 7.0.14 binary download times out the 30 s hooks on this connection).
+- 2026-12-09 **U4 done; G1 passed (Opus).** Attempt model per the banner (no `payerPhone` /
+  `checkoutUrl`; `paymentMethod` enum keeps `card` for later; msisdn required for mobile money).
+  Ledger gains `source`, `lipilaAttempt`, `flags`; `recordedBy` optional only for `source: 'lipila'`;
+  `method` enum unchanged. Opus read the client, config route, audit diff and both models; no
+  findings. Notes for later units: U7 passes the raw body as a string to
+  `verifyWebhookSignature`; U6 checks `LIPILA_ENABLED` before any Lipila call. Full server suite
+  508/508.
+- 2026-12-09 **U5 done; G2 passed (Opus read every line).** Resolver is a fresh
+  implementation of D5 (Chama360's uses transactions, so not ported). Audit + notifications fire
+  only from the call whose `appliedAt: null` update matches. The Lipila-reported amount is kept
+  in `attempt.rawResponse.amount` for re-runs (no schema change). **G2 finding, fixed:** a crash
+  after step 3 followed by a manual payment/Adjust before the sweep would have recomputed and
+  extended twice; `wasAlreadyApplied` now treats a later ledger row with
+  `previousPeriodEnd == row.periodEnd` or an audit row with `before.currentPeriodEnd ==
+  row.periodEnd` as proof of application (tests 5b, 5c). Accepted residuals: a crash between
+  step 4 and the audit write loses that audit row (ledger and attempt remain); a payment that
+  arrives after a platform_admin cancels the lender reactivates it (D6: money that arrived
+  always extends; U6 blocks initiation for cancelled lenders). Full suite 527/527.
+- 2026-12-09 **U6 done (Opus reviewed).** `/api/billing/lipila` config, initiate (mobile money
+  only; `card` → 400 `INVALID_METHOD`), attempts/:id (reconcile-on-read), latest, history;
+  `/api/billing/` exempt from the gate. Code facts that differed from the brief: `authorize()` is
+  hierarchical (lets platform_admin through), so the routes add an exact `lender_admin` guard;
+  `req.user` is `{ id, username, role, company }` (no `_id`, no `email`), so initiate loads the
+  email from `User`. **Fixed U3 bug found here:** billing-config audit wrote `performedBy:
+  req.user._id` (undefined → null); now `req.user.id`, pinned by a test. Accepted: a pending
+  attempt older than 90 s doesn't block a new initiate (per plan); if both prompts are paid, both
+  extend. Full suite 554/554.
+- 2026-12-10 **U7, U8 done; G3 passed (Opus reviewed).** Webhook mounted after helmet/CORS and
+  before the JSON parser, sanitize, session, loadUser, originCheck and the gate (no cookie set,
+  tested); `Successful` applies only after check-status confirms; pending/unknown 503, errors 500;
+  a signed but unparseable body is 400. Sweep every 10 min: unapplied success >2 min, pending
+  >5 min not checked in 5 min; skips the pending phase when the Lipila API isn't configured (an
+  unconfigured client reports unknown, which would fail real attempts after 30 min).
+  `pnpm job:lipila --list` ran read-only against the Atlas dev cluster (none listed). Simulator
+  is payload-only (posts to localhost); note its DB-host guard matches `ndalamahub-prod`, but the
+  dev Atlas host label is `ndalamahub-lms-app…`, so it refuses that host and runs only against a
+  local Mongo (fails closed; fine for now). Use `npx jest --runInBand`, not
+  `pnpm test -- --runInBand` (pnpm passes it as a path pattern). Full suite serial 581/581.
+- 2026-12-10 **U9, U10 done (Opus reviewed; client lint 0 errors, build, 128/128 tests).**
+  U9: Fee column, "Billing setup" dialog (native `role="switch"`, no shadcn switch exists),
+  Record payment prefill, Source column. U10 (mobile money only): exact-`lender_admin`
+  Subscription tab with `?tab=subscription`, `LenderSubscriptionPanel`, `LipilaPayCard`
+  (3 s chained poll, 150 s timeout), locked-page pay card (hydrates the user itself, since that
+  page sits outside ProtectedRoute), banner "Pay now" (also on "Trial ending soon").
+  **Opus fix:** the locked page's success state had no way back into the app; `LipilaPayCard`
+  takes `continueTo` and the locked page passes `/dashboard`. Notes for E2E: SettingsPage renders
+  tab content in both its mobile and desktop blocks, so two pay cards mount (one hidden, idle);
+  phone prefill reads `currentUser.phone`, which `/auth/me` may not return. Worktree
+  `client/node_modules` is a symlink to the main checkout's (git-ignored).
+- 2026-12-10 **U11, U12 done (Opus reviewed).** U11: the 7-day `renewal_upcoming` and
+  `trial_ending` reminders add "Pay online in NdalamaHub: Settings → Subscription" (link to
+  `${APP_URL}/settings?tab=subscription`) only when `selfServeEnabled`; otherwise the email is
+  byte-identical (17/17 reminder tests). U12: billing rules, CLAUDE.md, DECISIONS, runbook §4A,
+  changelog. Opus follow-ups: billing.md `paths` now cover the Lipila files; CLAUDE.md §1
+  worded to stay true after merge; `Company.lastPaymentAttemptAt` comment corrected; runbook
+  date bumped. Accepted: a signed `Failed` webhook marks failed without check-status (per U7
+  brief; a later success still extends under D6). The simulator runs as
+  `node scripts/devSimulateLipilaWebhook.js` (no package script).
+- 2026-12-10 **G4 fixes (Opus, William approved).** Whole-branch review found four money-path
+  issues; all fixed with tests that fail on the old code: (1) `checkCollectionStatus` returns
+  `not_found` only for HTTP 404, `unknown` otherwise; only `not_found` older than 30 min fails an
+  attempt, so a Lipila outage never fails a paid attempt (divergence from Chama360). (2)
+  `/attempts/:id` and `/latest` report success as `pending` until `appliedAt`; reconcile-on-read
+  finishes applying a confirmed success. (3) The miss branch re-reads the ledger row before
+  deciding. (4) `otherRowExplainsDate` stops a same-length manual payment from being mistaken for
+  this one. William's decisions: banner Pay now only when `/billing/lipila/config` says
+  `enabled`; renewal banner copy now "Renew before then…". Server 593/593; client lint 0 errors,
+  build OK, 129/129. **E2E walkthrough passed against a local fake Lipila** (in-memory Mongo,
+  fake on :4010, nothing left localhost): admin billing setup; renewal banner Pay now; pay,
+  pending through a simulated outage (503s), then received with the new date and history row;
+  locked lender pays and Continue reaches the dashboard; self-serve-off lender sees no Pay now.
+  Copy nits fixed after: the locked page says "Pay your subscription below" when the pay card
+  shows (Nexus wording otherwise); the banner hides Pay now on any /settings page (SettingsPage
+  reads `?tab=` only on first render, so the link did nothing from another Settings tab).
+  Client 131/131.
 
 ## Next session
 

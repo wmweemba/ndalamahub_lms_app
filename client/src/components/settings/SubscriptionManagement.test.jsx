@@ -4,9 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { seedUser, renderWithProviders } from '@/test/utils';
 import SubscriptionManagement from './SubscriptionManagement';
 
-const { getMock, postMock, lender } = vi.hoisted(() => ({
+const { getMock, postMock, putMock, lender } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
+  putMock: vi.fn(),
   lender: {
     _id: 'lender-1',
     name: 'Manifi Investments',
@@ -20,7 +21,7 @@ const { getMock, postMock, lender } = vi.hoisted(() => ({
 }));
 
 vi.mock('@/utils/api', () => ({
-  default: { get: getMock, post: postMock, put: vi.fn() },
+  default: { get: getMock, post: postMock, put: putMock },
 }));
 
 const paymentsFixture = [
@@ -50,9 +51,9 @@ const auditFixture = [
   },
 ];
 
-function mockGets({ payments = paymentsFixture, entries = auditFixture } = {}) {
+function mockGets({ payments = paymentsFixture, entries = auditFixture, lenders = [lender] } = {}) {
   getMock.mockImplementation((url) => {
-    if (url === '/subscriptions') return Promise.resolve({ data: { success: true, data: { lenders: [lender] } } });
+    if (url === '/subscriptions') return Promise.resolve({ data: { success: true, data: { lenders } } });
     if (url.endsWith('/payments')) return Promise.resolve({ data: { success: true, data: { payments } } });
     if (url.endsWith('/audit')) return Promise.resolve({ data: { success: true, data: { entries } } });
     return Promise.reject(new Error(`unexpected GET ${url}`));
@@ -67,6 +68,7 @@ function renderPage() {
 beforeEach(() => {
   getMock.mockReset();
   postMock.mockReset();
+  putMock.mockReset();
   Element.prototype.hasPointerCapture = Element.prototype.hasPointerCapture || (() => false);
   Element.prototype.setPointerCapture = Element.prototype.setPointerCapture || (() => {});
   Element.prototype.releasePointerCapture = Element.prototype.releasePointerCapture || (() => {});
@@ -87,6 +89,54 @@ describe('SubscriptionManagement billing table', () => {
     await screen.findByText('Manifi Investments');
     expect(screen.getByText('15 Jan 2099')).toBeInTheDocument();
     expect(screen.queryByText('5 Mar 2020')).not.toBeInTheDocument();
+  });
+});
+
+describe('Fee column and Billing setup', () => {
+  const withFee = {
+    _id: 'lender-2',
+    name: 'Test Lender Two',
+    subscription: {
+      status: 'active',
+      plan: 'standard',
+      currentPeriodEnd: '2099-01-15T00:00:00.000Z',
+      billing: { amount: 300, currency: 'ZMW', interval: 'monthly', selfServeEnabled: true },
+    },
+  };
+
+  it('renders the fee or Not set', async () => {
+    mockGets({ lenders: [lender, withFee] });
+    renderPage();
+    await screen.findByText('Test Lender Two');
+    expect(screen.getByText('K300 / month')).toBeInTheDocument();
+    expect(screen.getByText('Not set')).toBeInTheDocument();
+  });
+
+  it('keeps the online switch disabled until valid, then saves via PUT', async () => {
+    putMock.mockResolvedValue({ data: { success: true, data: {} } });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Manifi Investments');
+    await user.click(screen.getByRole('button', { name: /Billing setup/i }));
+    const dialog = await screen.findByRole('dialog');
+    const toggle = within(dialog).getByRole('switch');
+    expect(toggle).toBeDisabled();
+
+    await user.type(within(dialog).getByLabelText(/Amount/i), '900');
+    expect(toggle).toBeDisabled();
+    await user.click(within(dialog).getByRole('combobox', { name: /Interval/i }));
+    await user.click(await screen.findByRole('option', { name: 'Quarterly' }));
+    await waitFor(() => expect(toggle).not.toBeDisabled());
+
+    await user.click(toggle);
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(putMock).toHaveBeenCalledWith('/subscriptions/lender-1/billing-config', {
+        amount: 900,
+        interval: 'quarterly',
+        selfServeEnabled: true,
+      })
+    );
   });
 });
 
@@ -153,6 +203,15 @@ describe('View history dialog', () => {
     expect(within(dialog).getByText('Mobile money')).toBeInTheDocument();
     expect(within(dialog).getByText('Nexus Admin')).toBeInTheDocument();
     expect(getMock).not.toHaveBeenCalledWith('/subscriptions/lender-1/audit');
+  });
+
+  it('labels a lipila payment as Online', async () => {
+    mockGets({ payments: [{ ...paymentsFixture[0], _id: 'pay-2', reference: 'ONL-1', source: 'lipila' }] });
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openHistory(user);
+    expect(await within(dialog).findByText('ONL-1')).toBeInTheDocument();
+    expect(within(dialog).getByText('Online')).toBeInTheDocument();
   });
 
   it('shows an empty state when there are no payments', async () => {

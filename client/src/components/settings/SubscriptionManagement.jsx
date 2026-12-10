@@ -22,11 +22,24 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import api from '@/utils/api';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatCurrency } from '@/lib/format';
 import { getAccessUntil, getExpiryStatus } from '@/lib/subscription';
 import RecordSubscriptionPaymentDialog from './RecordSubscriptionPaymentDialog';
 import SubscriptionHistoryDialog from './SubscriptionHistoryDialog';
-import { CreditCard, Edit, Wallet, History } from 'lucide-react';
+import BillingConfigDialog from './BillingConfigDialog';
+import { CreditCard, Edit, Wallet, History, Settings2 } from 'lucide-react';
+
+const FEE_SUFFIX = {
+  monthly: 'month',
+  quarterly: 'quarter',
+  biannual: '6 months',
+  annual: 'year',
+};
+
+function formatFee(billing) {
+  if (!billing || !billing.amount || !FEE_SUFFIX[billing.interval]) return null;
+  return `${formatCurrency(billing.amount)} / ${FEE_SUFFIX[billing.interval]}`;
+}
 
 const STATUS_OPTIONS = ['trialing', 'active', 'past_due', 'read_only', 'suspended', 'cancelled'];
 
@@ -71,6 +84,7 @@ export default function SubscriptionManagement() {
   const [editing, setEditing] = useState(null);
   const [recording, setRecording] = useState(null);
   const [viewingHistory, setViewingHistory] = useState(null);
+  const [configuring, setConfiguring] = useState(null);
 
   const { data: lenders = [], isLoading: loading, isError } = useQuery({
     queryKey: ['subscriptions'],
@@ -114,6 +128,7 @@ export default function SubscriptionManagement() {
                 <th className="py-2 pr-4 text-xs font-medium">Lender</th>
                 <th className="py-2 pr-4 text-xs font-medium">Status</th>
                 <th className="py-2 pr-4 text-xs font-medium">Plan</th>
+                <th className="py-2 pr-4 text-xs font-medium">Fee</th>
                 <th className="py-2 pr-4 text-xs font-medium">Access until</th>
                 <th className="py-2 pr-4"></th>
               </tr>
@@ -129,12 +144,27 @@ export default function SubscriptionManagement() {
                   </td>
                   <td className="py-3 pr-4 text-muted-foreground">{lender.subscription?.plan || 'standard'}</td>
                   <td className="py-3 pr-4">
+                    {formatFee(lender.subscription?.billing) ? (
+                      <div>
+                        <div className="font-mono text-foreground">{formatFee(lender.subscription.billing)}</div>
+                        {lender.subscription.billing.selfServeEnabled && (
+                          <div className="text-xs text-muted-foreground">Online</div>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground">Not set</span>
+                    )}
+                  </td>
+                  <td className="py-3 pr-4">
                     <AccessUntilCell subscription={lender.subscription} />
                   </td>
                   <td className="py-3 pr-4">
                     <div className="flex items-center justify-end gap-2">
                       <Button variant="outline" size="sm" onClick={() => setEditing(lender)}>
                         <Edit className="w-3.5 h-3.5 mr-1" /> Adjust
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => setConfiguring(lender)}>
+                        <Settings2 className="w-3.5 h-3.5 mr-1" /> Billing setup
                       </Button>
                       <Button variant="outline" size="sm" onClick={() => setRecording(lender)}>
                         <Wallet className="w-3.5 h-3.5 mr-1" /> Record payment
@@ -160,6 +190,10 @@ export default function SubscriptionManagement() {
           onClose={() => setEditing(null)}
           onUpdated={handleUpdated}
         />
+      )}
+
+      {configuring && (
+        <BillingConfigDialog company={configuring} onClose={() => setConfiguring(null)} />
       )}
 
       {recording && (

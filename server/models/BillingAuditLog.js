@@ -8,7 +8,13 @@ const snapshotSchema = new mongoose.Schema(
     trialEndsAt: Date,
     currentPeriodEnd: Date,
     suspendedAt: Date,
-    notes: String
+    notes: String,
+    billing: {
+      type: new mongoose.Schema(
+        { amount: Number, currency: String, interval: String, selfServeEnabled: Boolean },
+        { _id: false }
+      )
+    }
   },
   { _id: false }
 );
@@ -18,10 +24,10 @@ const billingAuditLogSchema = new mongoose.Schema(
     lenderCompany: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', required: true },
     action: {
       type: String,
-      enum: ['subscription.adjusted', 'subscription.payment_recorded', 'subscription.status_changed'],
+      enum: ['subscription.adjusted', 'subscription.payment_recorded', 'subscription.status_changed', 'subscription.billing_config_changed'],
       required: true
     },
-    source: { type: String, enum: ['admin', 'system'], required: true },
+    source: { type: String, enum: ['admin', 'system', 'lipila'], required: true },
     performedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     before: { type: snapshotSchema },
     after: { type: snapshotSchema },

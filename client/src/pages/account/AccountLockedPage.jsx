@@ -1,19 +1,32 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '@/utils/api';
-import { getCurrentUser } from '@/utils/roleUtils';
+import { getCurrentUser, ensureHydrated } from '@/utils/roleUtils';
+import { useLipilaConfig } from '@/components/billing/useLipilaConfig';
+import LipilaPayCard from '@/components/billing/LipilaPayCard';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 
 const LENDER_SIDE_ROLES = ['lender_admin', 'lender_officer'];
 
 export default function AccountLockedPage() {
-  const currentUser = getCurrentUser();
+  const [currentUser, setCurrentUserState] = useState(getCurrentUser());
   const [status, setStatus] = useState(null);
+
+  // This page sits outside ProtectedRoute, and the lock redirect is a full page
+  // load, so the in-memory user may not be hydrated yet.
+  useEffect(() => {
+    if (!currentUser) ensureHydrated().then((u) => u && setCurrentUserState(u));
+  }, [currentUser]);
 
   useEffect(() => {
     api.get('/subscriptions/status').then((res) => setStatus(res.data.data)).catch(() => {});
   }, []);
+
+  const isLenderAdmin = currentUser?.role === 'lender_admin';
+  // Only queried for lender_admin; every other role never hits /config.
+  const { data: payConfig } = useLipilaConfig(isLenderAdmin);
+  const showPay = isLenderAdmin && payConfig?.enabled === true;
 
   const isLenderSide = currentUser && LENDER_SIDE_ROLES.includes(currentUser.role);
 
@@ -29,7 +42,9 @@ export default function AccountLockedPage() {
             <p>
               Your organisation's NdalamaHub subscription is inactive
               {status?.effectiveStatus ? ` (${status.effectiveStatus.replace('_', ' ')})` : ''}.
-              Please arrange payment with Nexus to restore access.
+              {showPay
+                ? ' Pay your subscription below to restore access.'
+                : ' Please arrange payment with Nexus to restore access.'}
             </p>
           ) : (
             <p>
@@ -37,6 +52,12 @@ export default function AccountLockedPage() {
               unavailable right now. This isn't something you need to fix — please check with
               your organisation, or raise a support ticket below.
             </p>
+          )}
+          {showPay && (
+            <div className="space-y-3 pt-1">
+              <h2 className="text-base font-medium text-foreground">Pay now to restore access</h2>
+              <LipilaPayCard config={payConfig} continueTo="/dashboard" />
+            </div>
           )}
           <p>You can still log in and reach support while this is resolved.</p>
           <div className="flex gap-3 pt-2">

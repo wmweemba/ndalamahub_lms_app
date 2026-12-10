@@ -202,6 +202,18 @@ function applicationReceived(adminUser, application, company) {
   };
 }
 
+const escapeHtmlAttr = (s) =>
+  String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// Self-serve pay line, only for the 7-day reminders and only when the lender has
+// enabled self-serve billing. Returns '' otherwise so the email is unchanged.
+function selfServePayLine(company, kind) {
+  const selfServe = company.subscription?.billing?.selfServeEnabled === true;
+  if (!selfServe || (kind !== 'renewal_upcoming' && kind !== 'trial_ending')) return '';
+  const href = escapeHtmlAttr(`${process.env.APP_URL}/settings?tab=subscription`);
+  return `<p>Pay online in NdalamaHub: <a href="${href}">Settings → Subscription</a></p>`;
+}
+
 function subscriptionNotice(adminUser, company, kind) {
   const copy = SUBSCRIPTION_NOTICE_COPY[kind];
   const sub = company.subscription || {};
@@ -211,7 +223,7 @@ function subscriptionNotice(adminUser, company, kind) {
     subject: copy.subject(company, date),
     html: layout('Subscription notice', `
       <p>Hi ${adminUser.firstName},</p>
-      ${copy.body(date)}
+      ${copy.body(date)}${selfServePayLine(company, kind)}
       <p>Please contact Nexus support if you believe this is in error, or to arrange payment.</p>
     `)
   };

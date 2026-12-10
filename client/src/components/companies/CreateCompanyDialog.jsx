@@ -339,7 +339,7 @@ export function CreateCompanyDialog({ open, onClose, onSuccess }) {
                             <h3 className="text-base font-medium text-foreground mb-4">Address information</h3>
                             <div className="space-y-4">
                                 <div>
-                                    <Label htmlFor="street">Street address</Label>
+                                    <Label htmlFor="street">Street address *</Label>
                                     <Input
                                         id="street"
                                         type="text"
@@ -349,12 +349,13 @@ export function CreateCompanyDialog({ open, onClose, onSuccess }) {
                                             address: { ...formData.address, street: e.target.value }
                                         })}
                                         placeholder="Enter street address"
+                                        required
                                         className="mt-1"
                                     />
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div>
-                                        <Label htmlFor="city">City</Label>
+                                        <Label htmlFor="city">City *</Label>
                                         <Input
                                             id="city"
                                             type="text"
@@ -364,11 +365,12 @@ export function CreateCompanyDialog({ open, onClose, onSuccess }) {
                                                 address: { ...formData.address, city: e.target.value }
                                             })}
                                             placeholder="Enter city"
+                                            required
                                             className="mt-1"
                                         />
                                     </div>
                                     <div>
-                                        <Label htmlFor="province">Province</Label>
+                                        <Label htmlFor="province">Province *</Label>
                                         <Input
                                             id="province"
                                             type="text"
@@ -378,6 +380,7 @@ export function CreateCompanyDialog({ open, onClose, onSuccess }) {
                                                 address: { ...formData.address, province: e.target.value }
                                             })}
                                             placeholder="Enter province"
+                                            required
                                             className="mt-1"
                                         />
                                     </div>

@@ -77,7 +77,7 @@ pnpm job:lipila         # reconcile sweep for Lipila attempts (§4A)
 
 ## 4A. Lipila subscription collection (mobile money)
 
-Lender admins can pay their NdalamaHub subscription by mobile money. Built 2026-12-10. It stays off (`LIPILA_ENABLED` not `true`) until William's K10 production test: a throwaway lender with a K10 monthly config, paid by mobile money, then cancelled. **Card is not built**: Lipila card collections are paused (2026-12-09) pending their provider fix. Design: `docs/DECISIONS.md` (2026-12-09 section). Rules: `.claude/rules/billing.md`.
+Lender admins can pay their NdalamaHub subscription by mobile money. Built 2026-12-10. It stays off (`LIPILA_ENABLED` not `true`) until William's K1 production test: a throwaway lender with a K1 monthly config, paid by mobile money, then cancelled. Chama360 already collected K1 by mobile money in the Lipila sandbox on 2026-10-13. **Card is not built**: Lipila card collections are paused (2026-12-09) pending their provider fix. Design: `docs/DECISIONS.md` (2026-12-09 section). Rules: `.claude/rules/billing.md`.
 
 **Wallet and webhook.** The Lipila wallet is "NdalamaHub Subscriptions" on the production merchant account. Its webhook URL is `https://api.ndalamahub.nxhub.online/api/webhooks/lipila/subscriptions`, which must match the server's `LIPILA_CALLBACK_URL`. No IP whitelist is needed: the server is the same Coolify host that Chama360 and BazaBooks already transact from.
 
@@ -94,7 +94,7 @@ Lender admins can pay their NdalamaHub subscription by mobile money. Built 2026-
 2. Confirm the lender's lender_admin sees the Subscription tab with the fee and the access date.
 3. Turn online **on** only when the lender has been told, before their next renewal date.
 
-Manifi Investments is to be configured as K300 per month, monthly, with online off, until the K10 production test has passed.
+Manifi Investments is to be configured as K300 per month, monthly, with online off, until the K1 production test has passed.
 
 **Reading stuck attempts.** The lender's attempt is `pending` while Lipila waits for the PIN. A dismissed prompt can stay pending for up to about an hour, so wait before acting.
 - `pnpm job:lipila --list` (read-only) prints every attempt that is still pending or succeeded but not yet applied: reference, company, amount, status, age and masked number.

@@ -1,3 +1,10 @@
+# 2026-12-10 (merged to `main` and deployed; production DB user and container hardened)
+
+- **Lipila build merged** to `main` as 005ff5a and deployed by Coolify (server and client). `LIPILA_ENABLED=false` in production, so online payment stays off. Next: Manifi Billing setup (K300, monthly, online off), then William's production test at **K1** (was K10; runbook §4A, `.claude/rules/billing.md` and CLAUDE.md updated).
+- **Mongo least privilege**: the production server now connects as `ndalamahub_app` (`readWrite` on `ndalamahub-prod`, created in `admin`) instead of `root`. Root stays for Coolify's backups. Verified over SSH: successful auths as the new user, no authorization errors. Mongo publishes no ports.
+- **Non-root container**: `server/Dockerfile` (6f8146b) runs as `node`, production dependencies only, no env files copied in. Coolify's server build pack switched from Nixpacks to Dockerfile (base `/server`, port 5000). Verified: uid 1000, health 200, `pnpm job:*` still works.
+- **Lesson**: `passwordPrompt()` in mongosh through Coolify's web terminal fails with `U_STRINGPREP_PROHIBITED_ERROR`, because the browser terminal's bracketed-paste markers end up in the password. Read it with `read -s` in the container shell and pass it via `process.env` instead.
+
 # 2026-12-10 (self-serve Lipila mobile-money subscription collection — U0–U12, branch `build/lipila-subscription-collection`)
 
 - **Scope**: branch `build/lipila-subscription-collection`, cut from `main` at 4839dc0, built to `docs/build/lipila-subscription-collection/plan.md` (decisions D1–D14). Mobile money only. Not merged to `main` and not live. William runs a K10 production test before anything is enabled.

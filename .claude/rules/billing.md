@@ -30,7 +30,7 @@ Moved verbatim from CLAUDE.md on 2026-10-21. Loads only when Claude works with m
 
 ## Self-serve Lipila collection (mobile money)
 
-Built 2026-12-09/10. Off in production (`LIPILA_ENABLED` not `true`) until William's K10 production test (runbook §4A). **Mobile money only.**
+Built 2026-12-09/10. Off in production (`LIPILA_ENABLED` not `true`) until William's K1 production test (runbook §4A). **Mobile money only.**
 
 **Card: not built.** Lipila card collections paused 2026-12-09 pending their provider fix. There is no `LIPILA_CARD_ENABLED`, no `CARD_*` constant, no `initiateCardCollection` and no card UI. The attempt `paymentMethod` enum keeps `card` so it can be added later; nothing creates card attempts. `POST /initiate` with `paymentMethod: 'card'` returns 400 `INVALID_METHOD`.
 

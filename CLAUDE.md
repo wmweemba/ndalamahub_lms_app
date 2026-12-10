@@ -14,7 +14,7 @@ This file describes **current reality only**: what the app is, how to work in it
 ## 1. Current state
 
 - **Live**: Manifi Investments is the first lender tenant, in production on Coolify since late July 2026 (§4). Real customers arrive via the manifipay.com public intake.
-- **Latest**: the subscription-billing build (manual payment ledger, append-only `BillingAuditLog`, 7-day reminders, role-restricted billing banners) is on `main`. Self-serve Lipila mobile-money subscription collection (lender_admin pays by PIN prompt; per-lender fee and interval set by platform_admin) is built but off in production (`LIPILA_ENABLED=false`) until William's K10 production test. Card is not built (Lipila card paused). Detail: `.claude/rules/billing.md`.
+- **Latest**: the subscription-billing build (manual payment ledger, append-only `BillingAuditLog`, 7-day reminders, role-restricted billing banners) is on `main`. Self-serve Lipila mobile-money subscription collection (lender_admin pays by PIN prompt; per-lender fee and interval set by platform_admin) is live on `main` (2026-12-10) but off in production (`LIPILA_ENABLED=false`) until William's K1 production test. Card is not built (Lipila card paused). Detail: `.claude/rules/billing.md`.
 - **Open**: backup restore test (daily Mongo/Postgres backups to Cloudflare at 03:00/04:00 run but were never restored as of 2026-07-29; confirm before relying on them). PWA deferred, plan in `docs/PWA_IMPLEMENTATION_PLAN.md`. UI backlog: `docs/18-post-demo-ui-punchlist.md`.
 - **Accepted gaps**: forgot/reset-password pages have no automated tests (verified manually). NRC-only borrowers without email need admin-mediated password recovery. Reset links depend on `APP_URL` pointing at the client origin.
 

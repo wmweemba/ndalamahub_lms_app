@@ -23,7 +23,7 @@ describe('AccountLockedPage', () => {
   it('shows the pay card to lender_admin', async () => {
     setup('lender_admin');
     await waitFor(() => screen.getByText('Pay now to restore access'));
-    expect(screen.getByRole('button', { name: 'Pay K300' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pay K300.00' })).toBeInTheDocument();
     expect(screen.getByText(/Pay your subscription below to restore access/)).toBeInTheDocument();
     expect(screen.queryByText(/arrange payment with Nexus/)).not.toBeInTheDocument();
   });

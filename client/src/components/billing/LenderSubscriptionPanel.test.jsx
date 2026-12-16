@@ -24,8 +24,8 @@ beforeEach(() => {
 describe('LenderSubscriptionPanel', () => {
   it('shows the pay card and fee when enabled', async () => {
     setup({ enabled: true });
-    await waitFor(() => screen.getByRole('button', { name: 'Pay K300' }));
-    expect(screen.getByText('K300 per month')).toBeInTheDocument();
+    await waitFor(() => screen.getByRole('button', { name: 'Pay K300.00' }));
+    expect(screen.getByText('K300.00 per month')).toBeInTheDocument();
     expect(screen.getByText(/Paying now extends access to/)).toBeInTheDocument();
   });
 

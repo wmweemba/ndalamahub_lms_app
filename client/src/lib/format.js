@@ -1,6 +1,6 @@
 export function formatCurrency(amount) {
   return `K${Number(amount ?? 0).toLocaleString(undefined, {
-    minimumFractionDigits: 0,
+    minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
 }

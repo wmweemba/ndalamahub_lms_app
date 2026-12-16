@@ -160,7 +160,7 @@ describe('Fee column and Billing setup', () => {
     mockGets({ lenders: [lender, withFee] });
     renderPage();
     await screen.findByText('Test Lender Two');
-    expect(screen.getByText('K300 / month')).toBeInTheDocument();
+    expect(screen.getByText('K300.00 / month')).toBeInTheDocument();
     expect(screen.getByText('Not set')).toBeInTheDocument();
   });
 
@@ -247,7 +247,7 @@ describe('View history dialog', () => {
     const dialog = await openHistory(user);
 
     expect(await within(dialog).findByText('MM-REF-77')).toBeInTheDocument();
-    expect(within(dialog).getByText('K1,500')).toBeInTheDocument();
+    expect(within(dialog).getByText('K1,500.00')).toBeInTheDocument();
     expect(within(dialog).getByText('Mobile money')).toBeInTheDocument();
     expect(within(dialog).getByText('Nexus Admin')).toBeInTheDocument();
     expect(getMock).not.toHaveBeenCalledWith('/subscriptions/lender-1/audit');

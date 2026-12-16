@@ -46,12 +46,12 @@ describe('AppLayout', () => {
     meResponse.current = null;
   });
 
-  it('renders sidebar nav for a lender_admin, including Companies/Products/Reports', () => {
+  it('renders sidebar nav for a lender_admin, including Companies/Products/Reports', async () => {
     meResponse.current = { company: { lendingModel: 'employer' } };
     seedUser({ _id: '1', username: 'lenderadmin', role: 'lender_admin', firstName: 'Lena' });
     renderApp('/dashboard');
 
-    expect(screen.getByRole('link', { name: /companies/i })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /companies/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /products/i })).toBeInTheDocument();
     expect(screen.getByText('Dashboard Content')).toBeInTheDocument();
   });
@@ -75,7 +75,12 @@ describe('AppLayout', () => {
     seedUser({ _id: '4', username: 'lenderadmin', role: 'lender_admin', firstName: 'Lena' });
     renderApp('/dashboard');
 
+    // Before /auth/me resolves: skeleton, never a Companies guess.
+    expect(screen.getAllByTestId('nav-skeleton').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('link', { name: /companies/i })).not.toBeInTheDocument();
+
     await waitFor(() => expect(screen.getByRole('link', { name: /customers/i })).toBeInTheDocument());
+    expect(screen.queryByTestId('nav-skeleton')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /companies/i })).not.toBeInTheDocument();
   });
 

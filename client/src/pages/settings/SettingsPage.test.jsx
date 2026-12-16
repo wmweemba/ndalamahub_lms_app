@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { seedUser } from '@/test/utils';
@@ -47,5 +47,42 @@ describe('SettingsPage subscription tab', () => {
   it('ignores ?tab=subscription for platform_admin', () => {
     renderAt('platform_admin', '/settings?tab=subscription');
     expect(screen.queryByText('panel-stub')).not.toBeInTheDocument();
+  });
+});
+
+describe('SettingsPage tabs by role', () => {
+  it('hides Company Settings and Company profile from platform_admin', () => {
+    renderAt('platform_admin');
+    expect(screen.queryByText('Company Settings')).not.toBeInTheDocument();
+    expect(screen.queryByText('Company profile')).not.toBeInTheDocument();
+    expect(screen.getByText('Platform overview')).toBeInTheDocument();
+    expect(screen.getByText('Billing')).toBeInTheDocument();
+  });
+
+  it('shows Company profile to lender_admin', () => {
+    renderAt('lender_admin');
+    expect(screen.getByText('Company profile')).toBeInTheDocument();
+    expect(screen.queryByText('Platform overview')).not.toBeInTheDocument();
+  });
+});
+
+describe('SettingsPage phone list-then-detail', () => {
+  it('has no back button when no section is chosen', () => {
+    renderAt('lender_admin');
+    expect(screen.queryByRole('button', { name: /^Settings$/ })).not.toBeInTheDocument();
+  });
+
+  it('shows a back button with ?tab= and returns to the list', () => {
+    renderAt('lender_admin', '/settings?tab=company');
+    expect(screen.getByText('company-stub')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Settings$/ }));
+    expect(screen.queryByRole('button', { name: /^Settings$/ })).not.toBeInTheDocument();
+  });
+
+  it('choosing a section sets the tab and shows the back button', () => {
+    renderAt('lender_admin');
+    fireEvent.click(screen.getByRole('button', { name: /Company profile/ }));
+    expect(screen.getByText('company-stub')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Settings$/ })).toBeInTheDocument();
   });
 });

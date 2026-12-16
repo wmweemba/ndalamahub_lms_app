@@ -461,8 +461,7 @@ GET /api/dashboard/user-stats
 | Method | Endpoint | Access | Description |
 |--------|----------|--------|-------------|
 | GET | `/system/info` | lender_admin+ | System information |
-| GET | `/system/settings` | lender_admin+ | Get system settings |
-| PUT | `/system/settings` | super_user | Update system settings |
+| GET | `/system/overview` | platform_admin | Platform overview: lender counts, MRR, totals, health, recent billing activity |
 | GET | `/system/health` | corporate_admin+ | Health check |
 
 ### 🏥 Health Check

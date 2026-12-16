@@ -1,8 +1,9 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const Company = require('../models/Company');
-const { requireAuth, authorizeRole, authorizeMinRole } = require('../middleware/auth');
-const { isPlatformAdmin, idsEqual, companyScopeFilter, canReadCompany } = require('../utils/tenantScope');
+const { requireAuth, authorize, authorizeRole, authorizeMinRole } = require('../middleware/auth');
+const { isPlatformAdmin, idsEqual, companyScopeFilter, canReadCompany, canEditLenderSettings } = require('../utils/tenantScope');
 
 // @route   GET /api/companies
 // @desc    Get companies based on user role
@@ -87,6 +88,61 @@ router.post('/', requireAuth, async (req, res) => {
     } catch (error) {
         console.error('Company creation error:', error);
         res.status(400).json({ message: error.message });
+    }
+});
+
+// @route   PUT /api/companies/:id/settings
+// @desc    Save a lender's enforced lending rules (maxLoanAmount, allowMultipleLoans)
+// @access  Private (platform_admin on any lender; lender_admin on own lender only)
+router.put('/:id/settings', requireAuth, authorize('lender_admin', 'platform_admin'), async (req, res) => {
+    try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(404).json({ success: false, message: 'Company not found' });
+        }
+        const company = await Company.findById(req.params.id).select('type settings');
+        if (!company) {
+            return res.status(404).json({ success: false, message: 'Company not found' });
+        }
+        if (company.type !== 'lender') {
+            // Platform admin gets a clear 400; a lender_admin on a non-lender
+            // company they don't own as a lender is denied below.
+            if (isPlatformAdmin(req.user)) {
+                return res.status(400).json({ success: false, message: 'Lending rules can only be set on lender companies' });
+            }
+            return res.status(403).json({ success: false, message: 'Access denied: Cannot update this company' });
+        }
+        if (!canEditLenderSettings(req.user, company)) {
+            return res.status(403).json({ success: false, message: 'Access denied: Cannot update this company' });
+        }
+
+        const input = (req.body && typeof req.body.settings === 'object' && req.body.settings !== null)
+            ? req.body.settings
+            : (req.body || {});
+        const has = (k) => Object.prototype.hasOwnProperty.call(input, k) && input[k] !== undefined;
+        const $set = {};
+
+        if (has('maxLoanAmount')) {
+            const v = input.maxLoanAmount;
+            if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
+                return res.status(400).json({ success: false, message: 'maxLoanAmount must be a number greater than 0' });
+            }
+            $set['settings.maxLoanAmount'] = v;
+        }
+        if (has('allowMultipleLoans')) {
+            if (typeof input.allowMultipleLoans !== 'boolean') {
+                return res.status(400).json({ success: false, message: 'allowMultipleLoans must be true or false' });
+            }
+            $set['settings.allowMultipleLoans'] = input.allowMultipleLoans;
+        }
+        if (Object.keys($set).length === 0) {
+            return res.status(400).json({ success: false, message: 'Provide maxLoanAmount and/or allowMultipleLoans' });
+        }
+
+        const updated = await Company.findByIdAndUpdate(company._id, { $set }, { new: true }).select('settings');
+        res.json({ success: true, data: { settings: updated.settings } });
+    } catch (error) {
+        console.error('Update lender settings error:', error);
+        res.status(500).json({ success: false, message: 'Server error' });
     }
 });
 

@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { seedUser, renderWithProviders } from '@/test/utils';
 import LoansPage from './LoansPage';
 
-const { loansFixture } = vi.hoisted(() => ({
+const { loansFixture, meState } = vi.hoisted(() => ({
+  meState: { lendingModel: 'employer' },
   loansFixture: [
     {
       _id: 'loan-1',
@@ -38,6 +40,11 @@ vi.mock('@/utils/api', () => ({
       if (url === '/loans') {
         return Promise.resolve({ data: { success: true, data: { loans: loansFixture } } });
       }
+      if (url === '/auth/me') {
+        return Promise.resolve({
+          data: { data: { user: { company: { lendingModel: meState.lendingModel } } } },
+        });
+      }
       if (url === '/companies') {
         return Promise.resolve({ data: [] });
       }
@@ -48,6 +55,7 @@ vi.mock('@/utils/api', () => ({
 
 beforeEach(() => {
   localStorage.clear();
+  meState.lendingModel = 'employer';
 });
 
 describe('LoansPage', () => {
@@ -87,5 +95,42 @@ describe('LoansPage', () => {
     await waitFor(() => expect(screen.getAllByText('LN20260001').length).toBeGreaterThan(0));
     expect(screen.queryByText('Apply for a loan')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Company')).toBeInTheDocument();
+  });
+
+  it('hides the Company filter and column for a direct lender', async () => {
+    meState.lendingModel = 'direct';
+    seedUser({ _id: 'u4', username: 'directadmin', role: 'lender_admin', firstName: 'Dee' });
+    const { ui } = renderWithProviders(<LoansPage />);
+    render(ui);
+
+    await waitFor(() => expect(screen.queryByLabelText('Company')).not.toBeInTheDocument());
+    expect(screen.queryByRole('columnheader', { name: 'Company' })).not.toBeInTheDocument();
+  });
+
+  it('shows the Company column for a platform_admin', async () => {
+    seedUser({ _id: 'u5', username: 'root', role: 'platform_admin', firstName: 'Pat' });
+    const { ui } = renderWithProviders(<LoansPage />);
+    render(ui);
+
+    await waitFor(() => expect(screen.getAllByText('LN20260001').length).toBeGreaterThan(0));
+    expect(screen.getByRole('columnheader', { name: 'Company' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Company')).toBeInTheDocument();
+  });
+
+  it('shows the active filter count on the Filters toggle', async () => {
+    seedUser({ _id: 'u6', username: 'root', role: 'platform_admin', firstName: 'Pat' });
+    const { ui } = renderWithProviders(<LoansPage />);
+    render(ui);
+
+    await waitFor(() => expect(screen.getAllByText('LN20260001').length).toBeGreaterThan(0));
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument();
+    // jsdom lacks these Radix Select needs
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.releasePointerCapture ??= () => {};
+    Element.prototype.scrollIntoView ??= () => {};
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('Status'));
+    await user.click(await screen.findByRole('option', { name: 'Active' }));
+    expect(await screen.findByRole('button', { name: 'Filters (1)' })).toBeInTheDocument();
   });
 });

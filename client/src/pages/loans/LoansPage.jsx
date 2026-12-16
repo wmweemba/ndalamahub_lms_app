@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { cn } from '@/lib/utils';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -48,6 +49,21 @@ export default function LoansPage() {
   const [companyFilter, setCompanyFilter] = useState('all');
   const [searchInput, setSearchInput] = useState('');
   const [page, setPage] = useState(1);
+
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  // Same key/queryFn as AppLayout so this is served from cache.
+  const isLenderStaff = [ROLES.LENDER_ADMIN, ROLES.LENDER_OFFICER].includes(currentUser?.role);
+  const isPlatformAdmin = currentUser?.role === ROLES.PLATFORM_ADMIN;
+  const { data: profile } = useQuery({
+    queryKey: ['current-user-profile'],
+    queryFn: () => api.get('/auth/me').then((res) => res.data.data.user),
+    staleTime: 60 * 60 * 1000,
+    enabled: !!currentUser && isLenderStaff,
+  });
+  // Direct lenders have no employer companies; the Company column waits until the model is known.
+  const showCompany =
+    isPlatformAdmin || (isLenderStaff && !!profile && profile.company?.lendingModel !== 'direct');
 
   const searchTerm = useDebouncedValue(searchInput, 400);
 
@@ -116,6 +132,8 @@ export default function LoansPage() {
     queryClient.invalidateQueries({ queryKey: ['loans'] });
   };
 
+  const activeFilterCount =
+    (statusFilter !== 'all' ? 1 : 0) + (showCompany && companyFilter !== 'all' ? 1 : 0);
   const hasFiltersApplied = statusFilter !== 'all' || companyFilter !== 'all' || !!searchTerm;
 
   if (isLoading && !loansResult) return <div className="p-4 md:p-8 text-sm text-muted-foreground">Loading loans...</div>;
@@ -139,41 +157,57 @@ export default function LoansPage() {
 
       {/* Filters */}
       <Card className="p-4 mb-6 rounded-2xl">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
           <div>
             <Label htmlFor="search" className="text-sm font-medium mb-2 block">
               Search
             </Label>
-            <Input
-              id="search"
-              type="text"
-              placeholder="Loan #, Name, Email..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              className="w-full"
-            />
+            <div className="flex gap-2">
+              <Input
+                id="search"
+                type="text"
+                placeholder="Loan #, Name, Email..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                className="w-full"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                className="lg:hidden shrink-0"
+                aria-expanded={filtersOpen}
+                onClick={() => setFiltersOpen((o) => !o)}
+              >
+                {activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'}
+              </Button>
+            </div>
           </div>
 
-          <div>
-            <Label htmlFor="status-filter" className="text-sm font-medium mb-2 block">
-              Status
-            </Label>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger id="status-filter">
-                <SelectValue placeholder="All Statuses" />
-              </SelectTrigger>
-              <SelectContent>
-                {STATUS_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <div
+            className={cn(
+              'grid-cols-1 sm:grid-cols-2 gap-4 lg:contents',
+              filtersOpen ? 'grid' : 'hidden lg:contents'
+            )}
+          >
+            <div>
+              <Label htmlFor="status-filter" className="text-sm font-medium mb-2 block">
+                Status
+              </Label>
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger id="status-filter">
+                  <SelectValue placeholder="All Statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                  {STATUS_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
-          {currentUser &&
-            [ROLES.PLATFORM_ADMIN, ROLES.LENDER_ADMIN, ROLES.LENDER_OFFICER].includes(currentUser.role) && (
+            {showCompany && (
               <div>
                 <Label htmlFor="company-filter" className="text-sm font-medium mb-2 block">
                   Company
@@ -194,13 +228,13 @@ export default function LoansPage() {
               </div>
             )}
 
-          <div className="flex items-end gap-2">
-            <Button variant="outline" onClick={resetFilters} className="w-full">
-              Reset filters
-            </Button>
+            <div className="flex items-end gap-2">
+              <Button variant="outline" onClick={resetFilters} className="w-full">
+                Reset filters
+              </Button>
+            </div>
           </div>
         </div>
-
       </Card>
 
       {loans.length === 0 ? (
@@ -237,18 +271,18 @@ export default function LoansPage() {
       ) : (
         <>
           {/* Desktop table */}
-          <div className="hidden lg:block bg-card rounded-2xl border border-border overflow-hidden">
+          <div className="hidden lg:block bg-card rounded-2xl border border-border overflow-x-auto">
             <table className="min-w-full">
               <thead>
                 <tr className="border-b border-border">
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground">Loan Number</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground">Applicant</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground">Loan Type</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground">Company</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium text-muted-foreground">Amount</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground">Term</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground">Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground">Applied Date</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">Loan Number</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">Applicant</th>
+                  {showCompany && (
+                    <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">Company</th>
+                  )}
+                  <th className="px-4 py-3 text-right text-xs font-medium text-muted-foreground">Amount</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">Status</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">Applied Date</th>
                 </tr>
               </thead>
               <tbody>
@@ -258,36 +292,38 @@ export default function LoansPage() {
                     className="border-b border-border last:border-0 hover:bg-muted cursor-pointer"
                     onClick={() => handleLoanClick(loan._id)}
                   >
-                    <td className="px-6 py-4 whitespace-nowrap font-mono text-sm pr-3">{loan.loanNumber}</td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="text-sm font-medium text-foreground">
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <div className="font-mono text-sm text-foreground">{loan.loanNumber}</div>
+                      <div className="text-xs text-muted-foreground capitalize">
+                        {loan.product?.category || loan.product?.name || 'N/A'}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="text-sm font-medium text-foreground whitespace-nowrap">
                         {loan.applicant?.firstName} {loan.applicant?.lastName}
                       </div>
-                      <div className="text-sm text-muted-foreground">{loan.applicant?.email}</div>
+                      <div className="text-xs text-muted-foreground truncate max-w-[220px]">
+                        {loan.applicant?.email}
+                      </div>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground capitalize">
-                      {loan.product?.category || loan.product?.name || 'N/A'}
+                    {showCompany && (
+                      <td className="px-4 py-3 text-sm text-foreground">{loan.company?.name}</td>
+                    )}
+                    <td className="px-4 py-3 whitespace-nowrap text-right">
+                      <div className="text-sm font-mono text-foreground">{formatCurrency(loan.amount)}</div>
+                      <div className="text-xs text-muted-foreground">{formatTerm(loan.term, loan.termUnit)}</div>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-foreground">
-                      {loan.company?.name}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-mono text-right pr-3 text-foreground">
-                      {formatCurrency(loan.amount)}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-foreground">
-                      {formatTerm(loan.term, loan.termUnit)}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="flex items-center gap-2">
-                        <StatusPill status={loan.status} />
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-2 whitespace-nowrap">
+                        <StatusPill status={loan.status} className="whitespace-nowrap" />
                         {loan.rolloverCount >= 1 && (
-                          <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-status-warning-bg text-status-warning-fg">
+                          <span className="inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium bg-status-warning-bg text-status-warning-fg">
                             Rolled over ×{loan.rolloverCount}
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
+                    <td className="px-4 py-3 whitespace-nowrap text-sm text-muted-foreground">
                       {formatDate(loan.applicationDate)}
                     </td>
                   </tr>
@@ -297,61 +333,25 @@ export default function LoansPage() {
           </div>
 
           {/* Mobile card list */}
-          <div className="lg:hidden space-y-4">
+          <div className="lg:hidden space-y-3">
             {loans.map((loan) => (
               <Card
                 key={loan._id}
-                className="p-4 cursor-pointer rounded-2xl"
+                className="p-3 cursor-pointer rounded-2xl"
                 onClick={() => handleLoanClick(loan._id)}
               >
-                <div className="space-y-3">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <p className="text-sm text-muted-foreground">Loan Number</p>
-                      <p className="font-mono text-sm font-medium text-foreground">{loan.loanNumber}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusPill status={loan.status} />
-                      {loan.rolloverCount >= 1 && (
-                        <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-status-warning-bg text-status-warning-fg">
-                          Rolled over ×{loan.rolloverCount}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div>
-                    <p className="text-sm text-muted-foreground">Applicant</p>
-                    <p className="font-medium text-foreground">
+                <div className="flex justify-between items-start gap-3">
+                  <div className="min-w-0">
+                    <p className="font-medium text-foreground truncate">
                       {loan.applicant?.firstName} {loan.applicant?.lastName}
                     </p>
-                    <p className="text-sm text-muted-foreground">{loan.applicant?.email}</p>
+                    <p className="font-mono text-xs text-muted-foreground">{loan.loanNumber}</p>
                   </div>
-
-                  <div>
-                    <p className="text-sm text-muted-foreground">Company</p>
-                    <p className="text-foreground">{loan.company?.name}</p>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <p className="text-sm text-muted-foreground">Amount</p>
-                      <p className="font-mono font-medium text-base text-foreground">
-                        {formatCurrency(loan.amount)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Term</p>
-                      <p className="font-medium text-foreground">{formatTerm(loan.term, loan.termUnit)}</p>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-between items-center pt-3 border-t border-border">
-                    <div>
-                      <p className="text-sm text-muted-foreground">Applied</p>
-                      <p className="text-sm text-foreground">{formatDate(loan.applicationDate)}</p>
-                    </div>
-                  </div>
+                  <StatusPill status={loan.status} className="whitespace-nowrap shrink-0" />
+                </div>
+                <div className="flex justify-between items-baseline mt-2">
+                  <p className="font-mono font-medium text-foreground">{formatCurrency(loan.amount)}</p>
+                  <p className="text-xs text-muted-foreground">{formatTerm(loan.term, loan.termUnit)}</p>
                 </div>
               </Card>
             ))}

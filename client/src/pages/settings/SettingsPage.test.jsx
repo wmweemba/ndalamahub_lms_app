@@ -10,7 +10,7 @@ vi.mock('@/utils/api', () => ({
 }));
 vi.mock('@/components/settings/UserManagement', () => ({ default: () => <div>users-stub</div> }));
 vi.mock('@/components/settings/CompanySettings', () => ({ default: () => <div>company-stub</div> }));
-vi.mock('@/components/settings/SystemSettings', () => ({ default: () => <div>system-stub</div> }));
+vi.mock('@/components/settings/PlatformOverview', () => ({ default: () => <div>system-stub</div> }));
 vi.mock('@/components/settings/SubscriptionManagement', () => ({ default: () => <div>billing-stub</div> }));
 vi.mock('@/components/billing/LenderSubscriptionPanel', () => ({ default: () => <div>panel-stub</div> }));
 

@@ -3,7 +3,7 @@ import { Card } from '@/components/ui/card';
 import { getCurrentUser } from '@/utils/roleUtils';
 import UserManagement from '@/components/settings/UserManagement';
 import CompanySettings from '@/components/settings/CompanySettings';
-import SystemSettings from '@/components/settings/SystemSettings';
+import PlatformOverview from '@/components/settings/PlatformOverview';
 import SubscriptionManagement from '@/components/settings/SubscriptionManagement';
 import LenderSubscriptionPanel from '@/components/billing/LenderSubscriptionPanel';
 import {
@@ -102,7 +102,7 @@ export default function SettingsPage() {
       case 'company':
         return <CompanySettings />;
       case 'system':
-        return <SystemSettings />;
+        return <PlatformOverview />;
       case 'billing':
         return <SubscriptionManagement />;
       case 'subscription':

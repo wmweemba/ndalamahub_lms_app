@@ -35,6 +35,7 @@ import RecordSubscriptionPaymentDialog from './RecordSubscriptionPaymentDialog';
 import SubscriptionHistoryDialog from './SubscriptionHistoryDialog';
 import BillingConfigDialog from './BillingConfigDialog';
 import { CreditCard, Edit, Wallet, History, Settings2, ChevronDown } from 'lucide-react';
+import { SubscriptionStatusPill } from './SubscriptionStatusPill';
 
 const FEE_SUFFIX = {
   monthly: 'month',
@@ -53,23 +54,6 @@ const STATUS_OPTIONS = ['trialing', 'active', 'past_due', 'read_only', 'suspende
 // Subscription status -> pill tint mapping, UI_SPEC §17 Step 2. Same tints as
 // StatusPill, but StatusPill's tint map has no subscription statuses and it
 // cannot take a human label, so the pill is built here with the same classes.
-const STATUS_TINT = {
-  trialing: 'bg-status-info-bg text-status-info-fg',
-  active: 'bg-status-success-bg text-status-success-fg',
-  past_due: 'bg-status-warning-bg text-status-warning-fg',
-  read_only: 'bg-status-warning-bg text-status-warning-fg',
-  suspended: 'bg-status-danger-bg text-status-danger-fg',
-  cancelled: 'bg-status-danger-bg text-status-danger-fg',
-};
-
-const STATUS_LABEL = {
-  trialing: 'Trialing',
-  active: 'Active',
-  past_due: 'Past due',
-  read_only: 'Read only',
-  suspended: 'Suspended',
-  cancelled: 'Cancelled',
-};
 
 const ATTENTION = ['past_due', 'read_only', 'suspended'];
 const SORT_RANK = { past_due: 0, read_only: 0, suspended: 0, trialing: 1, active: 2 };
@@ -83,19 +67,6 @@ const NOTE_TONE_CLASS = {
 
 function statusOf(lender) {
   return lender.subscription?.status || 'trialing';
-}
-
-function SubscriptionStatusPill({ status }) {
-  return (
-    <span
-      className={cn(
-        'inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium',
-        STATUS_TINT[status] || 'bg-[#F0F0EE] text-[#5F5E5A]'
-      )}
-    >
-      {STATUS_LABEL[status] || String(status).replace(/_/g, ' ')}
-    </span>
-  );
 }
 
 // Monthly-equivalent of a lender's configured fee, or 0 when not configured.
@@ -221,7 +192,9 @@ export default function SubscriptionManagement() {
         active: others.filter((l) => statusOf(l) === 'active').length,
         trialing: others.filter((l) => statusOf(l) === 'trialing').length,
         attention: others.filter((l) => ATTENTION.includes(statusOf(l))).length,
-        mrr: others.reduce((sum, l) => sum + monthlyEquivalent(l.subscription?.billing), 0),
+        mrr: others
+          .filter((l) => l.subscription?.status !== 'cancelled')
+          .reduce((sum, l) => sum + monthlyEquivalent(l.subscription?.billing), 0),
       },
     };
   }, [lenders, ownerId]);

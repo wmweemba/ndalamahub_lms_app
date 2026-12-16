@@ -5,7 +5,15 @@ import { Button } from '@/components/ui/button';
 import api from '@/utils/api';
 import CreateUserDialog from './CreateUserDialog';
 import EditUserDialog from './EditUserDialog';
-import { Plus, Edit, Trash2, Search, Users, Mail, Phone } from 'lucide-react';
+import { StatusPill } from '@/components/ui/status-pill';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import UserDetailSheet from './UserDetailSheet';
+import { Plus, Edit, Trash2, Search, Users, MoreHorizontal, Eye, Power } from 'lucide-react';
 
 // Canonical role -> pill tint mapping for this surface, UI_SPEC §17 Step 2. Reuse this map
 // wherever a role badge is needed on Settings/User Management surfaces.
@@ -17,6 +25,16 @@ const ROLE_TINT_CLASSES = {
   employer_hr: 'bg-status-success-bg/70 text-status-success-fg',
   borrower: 'bg-[#F0F0EE] text-[#5F5E5A]',
 };
+
+const initials = (user) => `${user.firstName?.charAt(0) || ''}${user.lastName?.charAt(0) || ''}`;
+
+function RolePill({ role, label }) {
+  return (
+    <span className={`inline-flex whitespace-nowrap px-2.5 py-0.5 text-xs font-medium rounded-full ${ROLE_TINT_CLASSES[role] || ROLE_TINT_CLASSES.borrower}`}>
+      {label}
+    </span>
+  );
+}
 
 const SELECT_CLASSES =
   'h-10 rounded-md border border-input bg-background px-3 py-2 text-sm';
@@ -31,6 +49,8 @@ export default function UserManagement() {
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
+  const [companyFilter, setCompanyFilter] = useState('all');
+  const [viewingId, setViewingId] = useState(null);
 
   useEffect(() => {
     fetchUsers();
@@ -146,8 +166,53 @@ export default function UserManagement() {
       (statusFilter === 'active' && user.isActive) ||
       (statusFilter === 'inactive' && !user.isActive);
 
-    return matchesSearch && matchesRole && matchesStatus;
+    const matchesCompany = companyFilter === 'all' || user.company?._id === companyFilter;
+
+    return matchesSearch && matchesRole && matchesStatus && matchesCompany;
   });
+
+  const isPlatformAdmin = currentUser?.role === 'platform_admin';
+  const companyOptions = Array.from(
+    new Map(users.filter((u) => u.company?._id).map((u) => [u.company._id, u.company])).values()
+  ).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  const viewingUser = users.find((u) => u._id === viewingId) || null;
+
+  const renderMenu = (user) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Actions for ${user.firstName} ${user.lastName}`}
+          className="inline-flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <MoreHorizontal className="w-5 h-5" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => setViewingId(user._id)}>
+          <Eye className="w-4 h-4" /> View details
+        </DropdownMenuItem>
+        {canEditUser(user) && (
+          <DropdownMenuItem onSelect={() => setEditingUser(user)}>
+            <Edit className="w-4 h-4" /> Edit
+          </DropdownMenuItem>
+        )}
+        {canEditUser(user) && (
+          <DropdownMenuItem onSelect={() => handleToggleUserStatus(user._id, user.isActive)}>
+            <Power className="w-4 h-4" /> {user.isActive ? 'Deactivate' : 'Activate'}
+          </DropdownMenuItem>
+        )}
+        {canDeleteUser(user) && (
+          <DropdownMenuItem
+            onSelect={() => handleDeleteUser(user._id)}
+            className="text-status-danger-fg focus:text-status-danger-fg"
+          >
+            <Trash2 className="w-4 h-4" /> Delete
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   if (loading) {
     return (
@@ -181,21 +246,21 @@ export default function UserManagement() {
         )}
 
         {/* Filters */}
-        <div className="flex flex-wrap gap-4 mb-6">
-          <div className="flex-1 min-w-64">
-            <div className="relative">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="text"
-                placeholder="Search users..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-10 pr-4 h-10 rounded-md border border-input bg-background text-sm"
-              />
-            </div>
+        <div className="grid grid-cols-1 gap-3 mb-6 sm:grid-cols-3">
+          <div className="relative sm:col-span-3">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="text"
+              placeholder="Search users..."
+              aria-label="Search users"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-10 pr-4 h-10 rounded-md border border-input bg-background text-sm"
+            />
           </div>
 
           <select
+            aria-label="Filter by role"
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
             className={SELECT_CLASSES}
@@ -210,6 +275,7 @@ export default function UserManagement() {
           </select>
 
           <select
+            aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className={SELECT_CLASSES}
@@ -218,120 +284,102 @@ export default function UserManagement() {
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
           </select>
+
+          {isPlatformAdmin && (
+            <select
+              aria-label="Filter by company"
+              value={companyFilter}
+              onChange={(e) => setCompanyFilter(e.target.value)}
+              className={SELECT_CLASSES}
+            >
+              <option value="all">All companies</option>
+              {companyOptions.map((c) => (
+                <option key={c._id} value={c._id}>{c.name}</option>
+              ))}
+            </select>
+          )}
         </div>
 
-        {/* Users Table */}
-        <div className="overflow-x-auto">
-          <div className="inline-block min-w-full align-middle">
-            <table className="min-w-full">
-              <thead>
-                <tr className="border-b border-border">
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground">User</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground">Contact</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground">Role</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground">Company</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground">Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-muted-foreground">Last login</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium text-muted-foreground">Actions</th>
+        {/* Users table (md+) */}
+        <div className="hidden md:block">
+          <table className="w-full table-fixed">
+            <thead>
+              <tr className="border-b border-border">
+                <th className="px-3 py-3 text-left text-xs font-medium text-muted-foreground w-[34%]">User</th>
+                <th className="px-3 py-3 text-left text-xs font-medium text-muted-foreground w-[20%]">Role</th>
+                <th className="px-3 py-3 text-left text-xs font-medium text-muted-foreground">Company</th>
+                <th className="px-3 py-3 text-left text-xs font-medium text-muted-foreground w-[14%]">Status</th>
+                <th className="px-3 py-3 w-14"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredUsers.map((user) => (
+                <tr
+                  key={user._id}
+                  tabIndex={0}
+                  onClick={() => setViewingId(user._id)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setViewingId(user._id);
+                    }
+                  }}
+                  className="border-b border-border last:border-0 cursor-pointer hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <td className="px-3 py-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 shrink-0 bg-status-info-bg rounded-full flex items-center justify-center">
+                        <span className="text-status-info-fg font-medium text-sm">{initials(user)}</span>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-foreground truncate">{user.firstName} {user.lastName}</div>
+                        <div className="text-sm text-muted-foreground truncate">@{user.username}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-3 py-3"><RolePill role={user.role} label={getRoleDisplayName(user.role)} /></td>
+                  <td className="px-3 py-3 min-w-0">
+                    <div className="text-sm text-foreground truncate">{user.company?.name || 'No company'}</div>
+                    {user.department && <div className="text-xs text-muted-foreground truncate">{user.department}</div>}
+                  </td>
+                  <td className="px-3 py-3 whitespace-nowrap">
+                    <StatusPill status={user.isActive ? 'active' : 'inactive'} className="whitespace-nowrap" />
+                  </td>
+                  <td className="px-3 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                    {renderMenu(user)}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {filteredUsers.map((user) => (
-                  <tr key={user._id} className="border-b border-border last:border-0">
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="flex items-center">
-                        <div className="w-10 h-10 bg-status-info-bg rounded-full flex items-center justify-center">
-                          <span className="text-status-info-fg font-medium text-sm">
-                            {user.firstName.charAt(0)}{user.lastName.charAt(0)}
-                          </span>
-                        </div>
-                        <div className="ml-4">
-                          <div className="text-sm font-medium text-foreground">
-                            {user.firstName} {user.lastName}
-                          </div>
-                          <div className="text-sm text-muted-foreground">@{user.username}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="flex flex-col space-y-1">
-                        <div className="flex items-center text-sm text-foreground">
-                          <Mail className="w-3.5 h-3.5 mr-2 text-muted-foreground" />
-                          {user.email}
-                        </div>
-                        <div className="flex items-center text-sm text-muted-foreground">
-                          <Phone className="w-3.5 h-3.5 mr-2 text-muted-foreground" />
-                          {user.phone}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span className={`inline-flex px-2.5 py-0.5 text-xs font-medium rounded-full ${ROLE_TINT_CLASSES[user.role] || ROLE_TINT_CLASSES.borrower}`}>
-                        {getRoleDisplayName(user.role)}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="text-sm text-foreground">
-                        {user.company?.name || 'No company'}
-                      </div>
-                      <div className="text-sm text-muted-foreground">
-                        {user.department || 'No department'}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <button
-                        onClick={() => handleToggleUserStatus(user._id, user.isActive)}
-                        disabled={!canEditUser(user)}
-                        className={`inline-flex px-2.5 py-0.5 text-xs font-medium rounded-full ${
-                          user.isActive
-                            ? 'bg-status-success-bg text-status-success-fg'
-                            : 'bg-[#F0F0EE] text-[#5F5E5A]'
-                        } ${canEditUser(user) ? 'cursor-pointer hover:opacity-80' : 'cursor-not-allowed opacity-50'}`}
-                      >
-                        {user.isActive ? 'Active' : 'Inactive'}
-                      </button>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
-                      {user.lastLogin
-                        ? new Date(user.lastLogin).toLocaleDateString('en-US', {
-                            year: 'numeric',
-                            month: 'short',
-                            day: 'numeric'
-                          })
-                        : 'Never'
-                      }
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                      <div className="flex items-center justify-end space-x-2">
-                        {canEditUser(user) && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setEditingUser(user)}
-                            className="flex items-center"
-                          >
-                            <Edit className="w-3.5 h-3.5 mr-1" />
-                            Edit
-                          </Button>
-                        )}
-                        {canDeleteUser(user) && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleDeleteUser(user._id)}
-                            className="flex items-center text-status-danger-fg border-status-danger-fg/30 hover:bg-status-danger-bg"
-                          >
-                            <Trash2 className="w-3.5 h-3.5 mr-1" />
-                            Delete
-                          </Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* User cards (phones) */}
+        <div className="md:hidden space-y-3">
+          {filteredUsers.map((user) => (
+            <div
+              key={user._id}
+              role="button"
+              tabIndex={0}
+              onClick={() => setViewingId(user._id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setViewingId(user._id);
+                }
+              }}
+              className="rounded-2xl border border-border p-4 cursor-pointer active:bg-muted/50"
+            >
+              <div className="text-sm font-medium text-foreground">{user.firstName} {user.lastName}</div>
+              <div className="text-sm text-muted-foreground">@{user.username}</div>
+              <div className="flex flex-wrap items-center gap-2 mt-2">
+                <RolePill role={user.role} label={getRoleDisplayName(user.role)} />
+                <StatusPill status={user.isActive ? 'active' : 'inactive'} />
+              </div>
+              <div className="text-sm text-muted-foreground mt-2">{user.company?.name || 'No company'}</div>
+            </div>
+          ))}
         </div>
 
         {filteredUsers.length === 0 && (
@@ -339,7 +387,7 @@ export default function UserManagement() {
             <Users className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
             <h3 className="text-base font-medium text-foreground mb-2">No users found</h3>
             <p className="text-sm text-muted-foreground">
-              {searchTerm || roleFilter !== 'all' || statusFilter !== 'all'
+              {searchTerm || roleFilter !== 'all' || statusFilter !== 'all' || companyFilter !== 'all'
                 ? 'Try adjusting your search criteria.'
                 : 'Get started by creating your first user.'
               }
@@ -347,6 +395,16 @@ export default function UserManagement() {
           </div>
         )}
       </Card>
+
+      <UserDetailSheet
+        user={viewingUser}
+        roleLabel={viewingUser ? getRoleDisplayName(viewingUser.role) : ''}
+        canEdit={!!viewingUser && canEditUser(viewingUser)}
+        canDelete={!!viewingUser && canDeleteUser(viewingUser)}
+        onEdit={(u) => { setViewingId(null); setEditingUser(u); }}
+        onDelete={handleDeleteUser}
+        onClose={() => setViewingId(null)}
+      />
 
       {/* Create User Dialog */}
       {showCreateDialog && (

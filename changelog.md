@@ -23,6 +23,10 @@
   - Frozen-lockfile installs pass in all three packages.
   - A real boot against dev Atlas (`mongodb+srv`) connects. Login, session, `/auth/me` (no subscription block), loans and logout all work.
 - **Bundle**: the entry bundle went from 130.2 to 143.7 kB gzip, from the minor dependency refresh. It's still under the 200 kB budget.
+- **Found on dev after deploy**:
+  - The Platform overview counted a lender with no stored `subscription.status` in no bucket. Dev's QuickCash showed "2 lenders: 1 active, 0 trialing", while Billing showed it as Trialing.
+  - Fixed: the aggregate, the attention query and the attention row now default a missing status to `trialing`, the same as `middleware/subscription.js`. New test in `system-overview.test.js`.
+  - Server 620/620.
 - **Lesson**: a major ORM upgrade can hide behind "override the driver". Mongoose pins its driver, so a driver override past that pin silently breaks every connection. Check the ORM's own dependency range before overriding.
 
 # 2026-12-17 (UI cleanup build: desktop tables, Settings rebuild, phone and tablet layout; branch `build/ui-cleanup`, not merged)

@@ -95,13 +95,14 @@ router.get('/overview', requireAuth, authorizeMinRole('platform_admin'), async (
     ] = await Promise.all([
       Company.aggregate([
         { $match: lenderFilter },
-        { $group: { _id: '$subscription.status', count: { $sum: 1 } } }
+        // A lender with no stored status is trialing (same default as middleware/subscription.js).
+        { $group: { _id: { $ifNull: ['$subscription.status', 'trialing'] }, count: { $sum: 1 } } }
       ]),
       Company.find({
         ...lenderFilter,
         $or: [
           { 'subscription.status': { $in: ['past_due', 'read_only', 'suspended'] } },
-          { 'subscription.status': 'trialing', 'subscription.trialEndsAt': { $lte: soon } },
+          { 'subscription.status': { $in: ['trialing', null] }, 'subscription.trialEndsAt': { $lte: soon } },
           { 'subscription.status': 'active', 'subscription.currentPeriodEnd': { $lte: soon } }
         ]
       }).select('name subscription.status subscription.currentPeriodEnd subscription.trialEndsAt').lean(),
@@ -132,7 +133,7 @@ router.get('/overview', requireAuth, authorizeMinRole('platform_admin'), async (
 
     const attention = attentionDocs
       .map((c) => {
-        const st = c.subscription?.status;
+        const st = c.subscription?.status || 'trialing';
         const accessUntil = st === 'trialing' ? c.subscription?.trialEndsAt : c.subscription?.currentPeriodEnd;
         return { _id: c._id, name: c.name, status: st, accessUntil: accessUntil || null };
       })

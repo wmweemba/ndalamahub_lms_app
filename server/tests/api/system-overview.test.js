@@ -48,6 +48,19 @@ describe('GET /api/system/overview', () => {
     expect(l.attention.map((a) => a.name)).toEqual(['Lender C']);
   });
 
+  it('counts a lender with no stored subscription status as trialing (legacy records)', async () => {
+    const before = (await get(fx.platformAdmin)).body.data.lenders;
+    const legacy = await createCompany({ name: 'Legacy Lender', type: 'lender' });
+    // Raw unset, bypassing schema defaults, to mimic a record created before subscriptions existed.
+    await Company.collection.updateOne({ _id: legacy._id }, { $unset: { 'subscription.status': '', 'subscription.trialEndsAt': '' } });
+    const after = (await get(fx.platformAdmin)).body.data.lenders;
+    expect(after.total).toBe(before.total + 1);
+    expect(after.trialing).toBe(before.trialing + 1);
+    const buckets = ['trialing', 'active', 'past_due', 'read_only', 'suspended', 'cancelled'];
+    expect(buckets.reduce((n, k) => n + after[k], 0)).toBe(after.total);
+    await Company.deleteOne({ _id: legacy._id });
+  });
+
   it('normalises MRR and counts only this month payments', async () => {
     await Company.updateOne({ _id: fx.lenderB._id }, { 'subscription.billing': { amount: 300, interval: 'monthly' } });
     const c = await Company.findOne({ name: 'Lender C' });

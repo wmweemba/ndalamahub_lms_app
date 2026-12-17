@@ -264,7 +264,9 @@ router.post('/logout', requireAuth, async (req, res) => {
 router.get('/me', requireAuth, async (req, res) => {
   try {
     const user = await User.findById(req.user.id)
-      .populate('company')
+      // subscription is excluded for every role: it carries platform_admin-only
+      // notes and billing config. /api/subscriptions/status is the filtered source.
+      .populate({ path: 'company', select: '-subscription' })
       .select('-password');
 
     res.json({

@@ -124,7 +124,11 @@ export default function PlatformOverview() {
 
   const { lenders, revenue, totals, health, recentBillingActivity } = data;
   const attention = lenders.attention || [];
-  const attentionCount = (lenders.past_due || 0) + (lenders.read_only || 0) + (lenders.suspended || 0);
+  const attentionCount = attention.length;
+  const overdueCount = attention.filter((l) =>
+    ['past_due', 'read_only', 'suspended'].includes(l.status)
+  ).length;
+  const endingSoonCount = attentionCount - overdueCount;
   const payments = revenue.paymentsThisMonth || { count: 0, total: 0 };
   const integrations = health.integrations || {};
   const activity = (recentBillingActivity || []).slice(0, 10);
@@ -139,7 +143,11 @@ export default function PlatformOverview() {
           value={lenders.total}
           sub={`${lenders.active} active · ${lenders.trialing} trialing`}
         />
-        <KpiTile label="Needs attention" value={attentionCount} />
+        <KpiTile
+          label="Needs attention"
+          value={attentionCount}
+          sub={`${overdueCount} overdue · ${endingSoonCount} ending soon`}
+        />
         <KpiTile label="MRR" value={formatCurrency(revenue.mrr)} />
         <KpiTile
           label="Payments this month"

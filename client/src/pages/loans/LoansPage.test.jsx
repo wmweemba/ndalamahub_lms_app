@@ -75,7 +75,8 @@ describe('LoansPage', () => {
     render(ui);
 
     await waitFor(() => expect(screen.getAllByText('LN20260002').length).toBeGreaterThan(0));
-    expect(screen.getAllByText('Rolled over ×2').length).toBeGreaterThan(0);
+    // desktop table + phone card both render the badge
+    expect(screen.getAllByText('Rolled over ×2').length).toBe(2);
   });
 
   it('shows "Apply for a loan" for a borrower and hides it for a lender_admin', async () => {

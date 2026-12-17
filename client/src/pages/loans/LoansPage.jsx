@@ -55,7 +55,7 @@ export default function LoansPage() {
   // Same key/queryFn as AppLayout so this is served from cache.
   const isLenderStaff = [ROLES.LENDER_ADMIN, ROLES.LENDER_OFFICER].includes(currentUser?.role);
   const isPlatformAdmin = currentUser?.role === ROLES.PLATFORM_ADMIN;
-  const { data: profile } = useQuery({
+  const { data: profile, isError: profileError } = useQuery({
     queryKey: ['current-user-profile'],
     queryFn: () => api.get('/auth/me').then((res) => res.data.data.user),
     staleTime: 60 * 60 * 1000,
@@ -63,7 +63,8 @@ export default function LoansPage() {
   });
   // Direct lenders have no employer companies; the Company column waits until the model is known.
   const showCompany =
-    isPlatformAdmin || (isLenderStaff && !!profile && profile.company?.lendingModel !== 'direct');
+    isPlatformAdmin ||
+    (isLenderStaff && ((!!profile && profile.company?.lendingModel !== 'direct') || profileError));
 
   const searchTerm = useDebouncedValue(searchInput, 400);
 
@@ -347,7 +348,14 @@ export default function LoansPage() {
                     </p>
                     <p className="font-mono text-xs text-muted-foreground">{loan.loanNumber}</p>
                   </div>
-                  <StatusPill status={loan.status} className="whitespace-nowrap shrink-0" />
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <StatusPill status={loan.status} className="whitespace-nowrap" />
+                    {loan.rolloverCount >= 1 && (
+                      <span className="inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium bg-status-warning-bg text-status-warning-fg">
+                        Rolled over ×{loan.rolloverCount}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className="flex justify-between items-baseline mt-2">
                   <p className="font-mono font-medium text-foreground">{formatCurrency(loan.amount)}</p>

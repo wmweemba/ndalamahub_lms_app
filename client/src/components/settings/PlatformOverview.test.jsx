@@ -31,4 +31,24 @@ describe('PlatformOverview', () => {
     expect(screen.getAllByText('Not configured').length).toBeGreaterThan(0);
     expect(screen.getByText('Unknown')).toBeInTheDocument();
   });
+
+  it('attention tile equals the attention list length, including ending-soon lenders', async () => {
+    const data = {
+      ...overview,
+      lenders: {
+        ...overview.lenders,
+        past_due: 1,
+        attention: [
+          ...overview.lenders.attention,
+          { _id: 'l2', name: 'Soon Lender Ltd', status: 'trialing', accessUntil: new Date(Date.now() + 3 * 86400000).toISOString() },
+        ],
+      },
+    };
+    getMock.mockResolvedValue({ data: { success: true, data } });
+    render(renderWithProviders(<PlatformOverview />).ui);
+    expect(await screen.findByText('Soon Lender Ltd')).toBeInTheDocument();
+    const tile = screen.getAllByText('Needs attention')[0].parentElement;
+    expect(tile).toHaveTextContent('2');
+    expect(tile).toHaveTextContent('1 overdue · 1 ending soon');
+  });
 });

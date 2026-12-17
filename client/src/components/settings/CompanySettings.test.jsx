@@ -61,6 +61,17 @@ describe('CompanySettings', () => {
     );
   });
 
+  it('blocks saving the profile with an empty phone and shows an inline error', async () => {
+    setup();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.clear(screen.getByLabelText('Phone'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Phone number is required')).toBeInTheDocument();
+    expect(screen.getByText('Street is required')).toBeInTheDocument();
+    expect(putMock).not.toHaveBeenCalled();
+  });
+
   it('hides edit controls for lender_officer', async () => {
     setup('lender_officer');
     await screen.findByText('Direct lending');

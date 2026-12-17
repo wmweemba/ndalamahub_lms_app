@@ -14,10 +14,9 @@ export function KpiTile({ label, value, sub, tone = 'default', className }) {
       <p className="mb-1 truncate text-xs text-muted-foreground sm:mb-2">{label}</p>
       <p
         className={cn(
-          'truncate font-mono text-lg font-medium tabular-nums sm:text-[22px]',
+          'break-words font-mono text-base font-medium tabular-nums [overflow-wrap:anywhere] sm:text-[22px]',
           TONE_CLASSES[tone]
         )}
-        title={typeof value === 'string' ? value : undefined}
       >
         {value}
       </p>

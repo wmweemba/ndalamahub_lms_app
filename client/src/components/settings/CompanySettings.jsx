@@ -9,7 +9,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { StatusPill } from '@/components/ui/status-pill';
+import { SubscriptionStatusPill } from '@/components/settings/SubscriptionStatusPill';
 import api from '@/utils/api';
 import { formatCurrency, formatDate } from '@/lib/format';
 
@@ -17,12 +17,16 @@ const INTERVAL_LABEL = { monthly: 'month', quarterly: 'quarter', biannual: '6 mo
 
 const profileSchema = z.object({
   description: z.string().max(500, 'Keep the description under 500 characters'),
-  phone: z.string(),
-  email: z.union([z.literal(''), z.string().email('Enter a valid email address')]),
+  phone: z.string().trim().min(1, 'Phone number is required'),
+  email: z
+    .string()
+    .trim()
+    .min(1, 'Email is required')
+    .email('Enter a valid email address'),
   website: z.string(),
-  street: z.string(),
-  city: z.string(),
-  province: z.string(),
+  street: z.string().trim().min(1, 'Street is required'),
+  city: z.string().trim().min(1, 'City is required'),
+  province: z.string().trim().min(1, 'Province is required'),
   postalCode: z.string(),
 });
 
@@ -122,14 +126,14 @@ function ProfileCard({ company, canEdit, onSaved }) {
             <Textarea id="cp-description" rows={3} {...register('description')} />
           </Field>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Phone" id="cp-phone"><Input id="cp-phone" {...register('phone')} /></Field>
+            <Field label="Phone" id="cp-phone" error={errors.phone?.message}><Input id="cp-phone" {...register('phone')} /></Field>
             <Field label="Email" id="cp-email" error={errors.email?.message}>
               <Input id="cp-email" type="email" {...register('email')} />
             </Field>
             <Field label="Website" id="cp-website"><Input id="cp-website" {...register('website')} /></Field>
-            <Field label="Street" id="cp-street"><Input id="cp-street" {...register('street')} /></Field>
-            <Field label="City" id="cp-city"><Input id="cp-city" {...register('city')} /></Field>
-            <Field label="Province" id="cp-province"><Input id="cp-province" {...register('province')} /></Field>
+            <Field label="Street" id="cp-street" error={errors.street?.message}><Input id="cp-street" {...register('street')} /></Field>
+            <Field label="City" id="cp-city" error={errors.city?.message}><Input id="cp-city" {...register('city')} /></Field>
+            <Field label="Province" id="cp-province" error={errors.province?.message}><Input id="cp-province" {...register('province')} /></Field>
             <Field label="Postal code" id="cp-postal"><Input id="cp-postal" {...register('postalCode')} /></Field>
           </div>
           <div className="flex justify-end gap-2">
@@ -216,6 +220,9 @@ function PlanCard() {
     staleTime: 60 * 1000,
   });
   const billing = data?.billing;
+  const trialing = data?.effectiveStatus === 'trialing';
+  const accessDate = trialing ? data?.trialEndsAt : data?.currentPeriodEnd;
+  const accessLabel = trialing ? 'Trial ends' : 'Access until';
   const interval = billing?.interval ? INTERVAL_LABEL[billing.interval] || billing.interval : null;
 
   return (
@@ -229,14 +236,14 @@ function PlanCard() {
         <div className="space-y-2 text-sm">
           <div className="flex items-center gap-2">
             <span className="text-muted-foreground">Status</span>
-            <StatusPill status={data.effectiveStatus} />
+            <SubscriptionStatusPill status={data.effectiveStatus} />
           </div>
           {billing && interval && (
             <p className="text-foreground">{formatCurrency(billing.amount)} per {interval}</p>
           )}
-          {data.currentPeriodEnd && (
+          {accessDate && (
             <p className="text-muted-foreground">
-              Access until <span className="font-mono text-foreground">{formatDate(data.currentPeriodEnd)}</span>
+              {accessLabel} <span className="font-mono text-foreground">{formatDate(accessDate)}</span>
             </p>
           )}
         </div>

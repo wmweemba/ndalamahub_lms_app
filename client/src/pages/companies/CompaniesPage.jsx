@@ -27,6 +27,10 @@ function TypePill({ type }) {
 export function CompaniesPage() {
     const currentUser = getCurrentUser();
     const isLenderAdmin = currentUser?.role === ROLES.LENDER_ADMIN;
+    // The server refuses a lender_admin deleting their own lender company (403); don't offer it.
+    const canDelete = (company) =>
+        !(isLenderAdmin && company.type === 'lender' &&
+          String(currentUser?.company?._id || currentUser?.company) === String(company._id));
     const queryClient = useQueryClient();
     const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
     const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
@@ -134,14 +138,16 @@ export function CompaniesPage() {
                                             >
                                                 Edit
                                             </Button>
+                                            {canDelete(company) && (
                                             <Button
-                                                variant="ghost"
-                                                size="sm"
-                                                className="text-status-danger-fg hover:text-status-danger-fg"
-                                                onClick={() => handleDelete(company._id)}
-                                            >
-                                                Delete
-                                            </Button>
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="text-status-danger-fg hover:text-status-danger-fg"
+                                                    onClick={() => handleDelete(company._id)}
+                                                >
+                                                    Delete
+                                                </Button>
+                                            )}
                                         </td>
                                     </tr>
                                 ))}
@@ -199,14 +205,16 @@ export function CompaniesPage() {
                                         >
                                             Edit
                                         </Button>
+                                        {canDelete(company) && (
                                         <Button
-                                            variant="outline"
-                                            size="sm"
-                                            className="flex-1 text-status-danger-fg border-status-danger-fg/30 hover:bg-status-danger-bg"
-                                            onClick={() => handleDelete(company._id)}
-                                        >
-                                            Delete
-                                        </Button>
+                                                variant="outline"
+                                                size="sm"
+                                                className="flex-1 text-status-danger-fg border-status-danger-fg/30 hover:bg-status-danger-bg"
+                                                onClick={() => handleDelete(company._id)}
+                                            >
+                                                Delete
+                                            </Button>
+                                        )}
                                     </div>
                                 </div>
                             </Card>

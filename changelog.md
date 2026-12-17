@@ -27,6 +27,7 @@
   - The Platform overview counted a lender with no stored `subscription.status` in no bucket. Dev's QuickCash showed "2 lenders: 1 active, 0 trialing", while Billing showed it as Trialing.
   - Fixed: the aggregate, the attention query and the attention row now default a missing status to `trialing`, the same as `middleware/subscription.js`. New test in `system-overview.test.js`.
   - Server 620/620.
+- **Also found on dev (lender_admin)**: Companies showed a Delete button on the lender's own company, which the server refuses (403). It is now hidden there. Company type stays editable only for platform_admin, since the server ignores it for everyone else. Client 156/156, lint 0 errors.
 - **Lesson**: a major ORM upgrade can hide behind "override the driver". Mongoose pins its driver, so a driver override past that pin silently breaks every connection. Check the ORM's own dependency range before overriding.
 
 # 2026-12-17 (UI cleanup build: desktop tables, Settings rebuild, phone and tablet layout; branch `build/ui-cleanup`, not merged)

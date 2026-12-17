@@ -173,6 +173,7 @@ export function EditCompanyDialog({ company, open, onClose, onSuccess }) {
                                         value={formData.type}
                                         onChange={(e) => handleTypeChange(e.target.value)}
                                         className={`${SELECT_CLASSES} mt-1`}
+                                        disabled={!isPlatformAdmin}
                                         required
                                     >
                                         <option value="corporate">Employer client</option>

@@ -13,7 +13,7 @@
     - Billing has a summary strip, one Manage menu per lender, nowrap status labels, and the platform owner pinned last.
   - Loans and loan details: the loans table fits at 1280px. The loan details dialog is full screen on phones with sticky actions.
   - App-wide: money always shows 2 decimals, there is one shared KPI tile, and the sidebar becomes an icon rail on tablets.
-- **Gates**: client lint, build and 156 tests green; server 611/611 green with `--runInBand`; token grep empty.
+- **Gates**: client lint, build and 156 tests green; server 617/617 green with `--runInBand`; token grep empty.
 - **Browser checks on the dev DB** (platform_admin, DirectLend admin and borrower; 375, 768, 1024 and 1280px):
   - No horizontal page overflow and no second scrollbar.
   - A saved lending rule persisted, and was reset to 50,000 afterwards.
@@ -24,9 +24,14 @@
   - Outstanding principal is not on the overview, because Loan has no stored principal-balance field.
   - Attention rows link to Billing, which is not filtered to that lender.
   - The phone loan card shows the term, not the due date, because the list has no due date.
-- **Pre-existing, found in review**:
-  - The lender_admin branch of `PUT /api/companies/:id` spreads the whole body. A lender_admin can still write `name`, `isActive`, `registrationNumber` and `settings.*` without S1's validation. This needs an allow-list in its own small change.
-  - `GET /auth/me` populates the full company, including `subscription.notes`, for every role.
+- **Security fix (pre-existing, found in review, fixed on this branch)**: the lender_admin branch of `PUT /api/companies/:id` used a deny-list over the whole body, so a lender_admin could write their own company's `name`, `isActive`, `registrationNumber` and `settings.*`, bypassing S1's validation.
+  - It is now an allow-list (`server/utils/companyUpdateAllowlist.js`), written as an explicit `$set` of leaf paths with type checks.
+  - Own lender company: `description`, `contactInfo`, `address`, `logo`.
+  - Linked employer client: those fields plus `name`, `registrationNumber`, `taxNumber`, `isActive`.
+  - Operator keys, dotted keys and unknown fields are ignored. A body with no allowed field returns 400; two older pinned tests now expect 400, and their "nothing changed" assertions are kept.
+  - The Edit company dialog disables the platform-managed fields when a lender_admin edits their own lender.
+  - Server 617/617 green.
+- **Still open (pre-existing)**: `GET /auth/me` populates the full company, including `subscription.notes`, for every role.
 - **Lesson**: inside a sidebar and section-list layout, viewport breakpoints (`md:`) are the wrong signal for switching a table to cards. At 768px the Settings content area is only about 400px wide. Container queries fix it. jsdom can't catch this, so it was only found in the browser.
 
 # 2026-12-10 (merged to `main` and deployed; production DB user and container hardened)

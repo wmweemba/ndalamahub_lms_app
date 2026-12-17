@@ -1,3 +1,30 @@
+# 2026-12-17 (release gate on `build/ui-cleanup`: dependency patches, Mongoose 9, docs)
+
+- **Why**: the `/release` gate (sec --full, pa --full) found no P0 and nothing this branch introduced. Every finding was already on `main`. William chose to fix all of them before pushing. Production `MONGODB_URI` uses `mongodb://` (not SRV), so the critical driver SRV advisory was not exploitable in production. Dev on Atlas does use SRV.
+- **Server**:
+  - Mongoose 8.24 → **9.13.6** on MongoDB driver **7.9.1**. This patches GHSA-qmhq-mh7j-xr7c (SRV redirect), GHSA-77w5-j825-v4qm (timeout reply leak) and the OIDC advisory. Mongoose 8 cannot use driver 7: even the simplest test hung.
+  - The pnpm overrides pin `mongodb ~7.9.0`. They also add `unzipper >=0.12.5` (zip slip) and `archiver-utils>glob` 14.x for exceljs. Several Jest-internal `glob`/`minimatch` paths and `nodemon>minimatch` are pinned within safe majors.
+  - Mongoose 9 migration:
+    - The five model pre hooks (User, Ticket, Loan, LoanProduct, BillingAuditLog) no longer take `next`. They throw or return instead. The BillingAuditLog append-only guard still rejects every update, delete and re-save, and its tests pass.
+    - `new: true` became `returnDocument: 'after'` (11 sites).
+    - No other Mongoose 9 breaking pattern is used.
+  - `express-rate-limit` uses the named `rateLimit` export, because the default export now warns.
+  - New `BillingAuditLog` index `{ createdAt: -1 }` for the platform overview's cross-lender "latest activity".
+- **Tests**:
+  - Driver 7 loads `os` through a dynamic `import()`, which Jest's CommonJS sandbox can't run. The handshake metadata came out empty, and mongod rejected every connection ("Missing required sub-document 'driver'").
+  - `tests/helpers/jest.env.js` now wraps `mongoose.connect` to pass `runtimeAdapters: { os }`. This is test-only, since plain Node is unaffected.
+  - The existing `MONGOMS_VERSION=7.0.14` pin stays, because mongod 8.2.x needs macOS 14+.
+- **Client**: in-range refresh. vite 7.3.8 (dev-server RCE advisory), react-router-dom 7.18.8, zod 4.6.7, axios 1.22 (follow-redirects 1.16.3), React 19.3, plus Radix, TanStack Query, eslint and vitest minors. Root: concurrently 9.2.5 (shell-quote).
+- **Docs**: README.md and server/README-BACKEND.md now describe server-side sessions, not JWT, and the Resend/Telegram env vars, not SMTP. They also use the six current role names, and their route tables match the real routes. `docs/perf-baseline-2026-12-17.md` is the first performance baseline.
+- **Verified**:
+  - `pnpm audit`, all packages including dev, finds 0 vulnerabilities in root, client and server.
+  - Server 619/619 with `--runInBand`. One earlier full run timed out in `loan.rollover.test.js` under load. That file passed alone twice, and the full rerun was green.
+  - Client: lint 0 errors (2 old warnings), build OK, 156/156.
+  - Frozen-lockfile installs pass in all three packages.
+  - A real boot against dev Atlas (`mongodb+srv`) connects. Login, session, `/auth/me` (no subscription block), loans and logout all work.
+- **Bundle**: the entry bundle went from 130.2 to 143.7 kB gzip, from the minor dependency refresh. It's still under the 200 kB budget.
+- **Lesson**: a major ORM upgrade can hide behind "override the driver". Mongoose pins its driver, so a driver override past that pin silently breaks every connection. Check the ORM's own dependency range before overriding.
+
 # 2026-12-17 (UI cleanup build: desktop tables, Settings rebuild, phone and tablet layout; branch `build/ui-cleanup`, not merged)
 
 - **Scope**: branch `build/ui-cleanup`, cut from `main` at ce88046, built to `docs/build/ui-cleanup/plan.md` (D1-D6). It covers William's desktop list from 2026-12-16 (5 issues, platform_admin) and the 375/768px audit (11 findings). Two small server changes, S1 and S2, were approved at Checkpoint A. Not merged, not pushed and not deployed.

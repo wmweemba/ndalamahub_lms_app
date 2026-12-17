@@ -21,7 +21,7 @@ NdalamaHub LMS is a modern, full-stack loan management system designed for finan
 - **💰 Complete Loan Lifecycle** - From application to repayment
 - **📊 Real-Time Analytics** - Role-specific dashboards and reporting
 - **📄 Export Capabilities** - PDF and Excel report generation
-- **🛡️ Enterprise Security** - JWT authentication with role-based access control
+- **🛡️ Enterprise Security** - Server-side session authentication with role-based access control
 - **📱 Responsive Design** - Modern, mobile-friendly interface
 - **⚡ High Performance** - Built with modern tech stack for scalability
 
@@ -65,14 +65,22 @@ NdalamaHub LMS is a modern, full-stack loan management system designed for finan
    MONGODB_URI=mongodb://localhost:27017/ndalamahub
    # Or MongoDB Atlas: mongodb+srv://username:password@cluster.mongodb.net/ndalamahub
    
-   # JWT Configuration
-   JWT_SECRET=your-super-secret-jwt-key-minimum-32-characters-long
+   # Session Configuration (required; server exits at boot if missing)
+   SESSION_SECRET=change-me-to-a-long-random-string
    
-   # Optional: Email Configuration
-   SMTP_HOST=smtp.gmail.com
-   SMTP_PORT=587
-   SMTP_USER=your-email@gmail.com
-   SMTP_PASS=your-app-password
+   # Origins allowed to call the API with the session cookie
+   CORS_ORIGIN=http://localhost:5173
+   APP_URL=http://localhost:5173
+   
+   # Optional: Email (Resend). Unset RESEND_API_KEY = sending no-ops with a warning
+   RESEND_API_KEY=
+   FROM_EMAIL=support@example.com
+   FROM_NAME=NdalamaHub
+   OWNER_ALERT_EMAIL=
+   
+   # Optional: Telegram alerts
+   TELEGRAM_BOT_TOKEN=
+   TELEGRAM_CHAT_ID=
    ```
 
    Create `.env` file in the client directory:
@@ -108,10 +116,10 @@ After seeding, use these credentials to access the system:
 
 | Role | Username | Password | Description |
 |------|----------|----------|-------------|
-| Super User | `superadmin` | `Admin@2025` | Full system access |
-| Lender Admin | `manager` | `Manager@2025` | Lender portfolio management |
-| Corporate HR | `hr_sarah` | `HR@2025` | Employee loan oversight |
-| Corporate Admin | `david_admin` | `Corporate@2025` | Company administration |
+| Platform Admin (`platform_admin`) | `superadmin` | `Admin@2025` | Full system access |
+| Lender Admin (`lender_admin`) | `manager` | `Manager@2025` | Lender portfolio management |
+| Employer HR (`employer_hr`) | `hr_sarah` | `HR@2025` | Employee loan oversight |
+| Employer Admin (`employer_admin`) | `david_admin` | `Corporate@2025` | Company administration |
 
 ## 🏗️ Architecture
 
@@ -123,7 +131,7 @@ After seeding, use these credentials to access the system:
 │                 │    │                 │    │                 │
 │  • React 19     │◄──►│  • Node.js      │◄──►│  • User Data    │
 │  • Vite         │    │  • Express 4.x  │    │  • Companies    │
-│  • TailwindCSS  │    │  • JWT Auth     │    │  • Loans        │
+│  • TailwindCSS  │    │  • Sessions     │    │  • Loans        │
 │  • shadcn/ui    │    │  • Role-based   │    │  • Reports      │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
 ```
@@ -161,35 +169,29 @@ The system implements a hierarchical role-based access control:
 
 ### Role Hierarchy (Highest → Lowest)
 
-1. **Super User** (`super_user`) - Level 5
-   - 🔧 Full system administration
-   - 🏢 Manage all companies and users
-   - ⚙️ Configure system-wide settings
+1. **Platform Admin** (`platform_admin`) - Level 5
+   - 🔧 Nexus-level administration across all lender tenants
+   - ⚙️ Configure platform settings and per-lender billing
 
 2. **Lender Admin** (`lender_admin`) - Level 4
-   - 🏦 Manage lending operations
-   - 🤝 Create corporate client companies
-   - 💰 Disburse and manage loans
+   - 🏦 Manage one lender: products, staff, employer clients
+   - 💰 Disburse loans and manage defaults
 
-3. **Corporate Admin** (`corporate_admin`) - Level 3
-   - 🏢 Manage company operations
+3. **Lender Officer** (`lender_officer`) - Level 3
+   - 📄 Process applications and record repayments
+   - ✅ Approve direct loans
+
+4. **Employer Admin** (`employer_admin`) - Level 2
+   - 🏢 Run an employer account and its users
    - 📊 Access company-wide reports
-   - 👥 Manage company users
 
-4. **Corporate HR** (`corporate_hr`) - Level 2
-   - ✅ Approve/reject loan applications
-   - 👨‍💼 Manage employee records
-   - 📈 Access HR dashboards
+5. **Employer HR** (`employer_hr`) - Level 1
+   - ✅ Review employee loan applications
+   - 👀 Read-only on repayment data
 
-5. **Lender User** (`lender_user`) - Level 1
-   - 📄 Process loan applications
-   - 💳 Handle payments
-   - 📋 Generate basic reports
-
-6. **Corporate User** (`corporate_user`) - Level 0
-   - 📝 Submit loan applications
-   - 👀 View personal loan status
-   - 💰 Make loan payments
+6. **Borrower** (`borrower`) - Level 0
+   - 📝 Apply for loans
+   - 👀 View personal loan status and repay
 
 ## 🛠️ Technology Stack
 
@@ -208,7 +210,7 @@ The system implements a hierarchical role-based access control:
 - **Express 4.x** - Web framework
 - **MongoDB 5.0+** - NoSQL database
 - **Mongoose** - MongoDB ODM
-- **JWT** - Authentication tokens
+- **express-session + connect-mongo** - Server-side sessions (httpOnly cookie)
 - **bcryptjs** - Password hashing
 - **PDFKit** - PDF generation
 - **ExcelJS** - Excel file generation
@@ -237,16 +239,21 @@ POST /api/auth/login
   "password": "Admin@2025"
 }
 
-# Response
+# Response (also sets the httpOnly `ndalamahub.sid` session cookie; no token in the body)
 {
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
   "user": {
     "id": "64f5d8b8e1234567890abcde",
-    "username": "superadmin",
-    "role": "super_user"
+    "username": "admin",
+    "role": "platform_admin",
+    "company": "64f5d8b8e1234567890abcdf",
+    "firstName": "Jane",
+    "lastName": "Doe",
+    "email": "jane@example.com"
   }
 }
 ```
+
+Authentication is a server-side session carried in an httpOnly cookie. Clients must send credentials with every request (axios `withCredentials: true`, or `fetch` with `credentials: 'include'`). JWT is not used.
 
 ### Core Endpoints
 
@@ -254,7 +261,7 @@ POST /api/auth/login
 |--------|----------|--------|-------------|
 | **Authentication** |
 | POST | `/auth/login` | Public | User authentication |
-| POST | `/auth/register` | Public | User registration |
+| POST | `/auth/logout` | Private | Destroy the server session |
 | GET | `/auth/me` | Private | Current user profile |
 | **User Management** |
 | GET | `/users` | HR+ | List users (company-scoped) |
@@ -282,19 +289,19 @@ For complete API documentation, see:
 ## 💡 Key Features
 
 ### 🔐 Multi-Tenant Security
-- JWT-based authentication with role hierarchy
+- Server-side session authentication with role hierarchy
 - Company-scoped data access
 - Role-based UI component rendering
 - Secure API endpoints with middleware protection
 
 ### 📊 Comprehensive Dashboards
-- **Super User**: System-wide analytics and management
-- **Lender Admin**: Portfolio management and disbursement tracking
-- **Corporate HR**: Employee loan oversight and approval workflows
-- **Corporate User**: Personal loan dashboard and application status
+- **Platform Admin**: System-wide analytics and management
+- **Lender Admin / Lender Officer**: Portfolio management, disbursement and repayment tracking
+- **Employer Admin / Employer HR**: Employee loan oversight and review workflows
+- **Borrower**: Personal loan dashboard and application status
 
 ### 💰 Complete Loan Lifecycle
-1. **Application** - Corporate users submit loan requests
+1. **Application** - Borrowers submit loan requests
 2. **Review** - HR users review and validate applications
 3. **Approval** - Authorized users approve/reject with comments
 4. **Disbursement** - Lender admins release approved funds
@@ -384,8 +391,9 @@ NODE_ENV=production pnpm start
 NODE_ENV=production
 PORT=5000
 MONGODB_URI=mongodb+srv://user:pass@cluster.mongodb.net/ndalamahub
-JWT_SECRET=your-production-secret-32-characters-minimum
+SESSION_SECRET=change-me-to-a-long-random-string
 CORS_ORIGIN=https://your-domain.com
+APP_URL=https://your-domain.com
 ```
 
 **Production Client (.env)**
@@ -409,7 +417,7 @@ CMD ["npm", "start"]
 ### Security Checklist
 
 - [ ] Environment variables properly configured
-- [ ] JWT secret is strong (32+ characters)
+- [ ] SESSION_SECRET is a long random string
 - [ ] MongoDB Atlas with IP whitelist
 - [ ] CORS origins restricted to your domain
 - [ ] HTTPS certificates configured
@@ -497,13 +505,16 @@ pnpm test:e2e
 echo $MONGODB_URI
 ```
 
-**2. JWT Token Issues**
+**2. Session / Cookie Issues (login succeeds but next request is 401)**
 ```bash
-# Verify JWT secret is set
-echo $JWT_SECRET
+# Verify the session secret is set (server will not boot without it)
+echo $SESSION_SECRET
 
-# Check token format in browser localStorage
+# Inspect the `ndalamahub.sid` cookie in browser dev tools
 ```
+- Cross-site dev (frontend and API on different sites): set `CROSS_SITE_COOKIE=true` on the API. Leave it unset in production.
+- Behind a TLS proxy (e.g. Coolify): the server needs `app.set('trust proxy', 1)` (already set).
+- `CORS_ORIGIN` and `APP_URL` must match the client origin exactly, and the client must send credentials (`withCredentials: true`).
 
 **3. CORS Errors**
 ```javascript

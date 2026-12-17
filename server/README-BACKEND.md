@@ -1,11 +1,11 @@
 # NdalamaHub Backend API
 
-A comprehensive loan management system backend built with Node.js, Express, MongoDB, and JWT authentication. This API provides role-based access control for managing users, companies, loans, and financial operations in a multi-tenant environment.
+A comprehensive loan management system backend built with Node.js, Express, MongoDB, and server-side session authentication. This API provides role-based access control for managing users, companies, loans, and financial operations in a multi-tenant environment.
 
 ## 🚀 Features
 
-- **JWT Authentication & Authorization**: Secure token-based authentication with role hierarchy
-- **Multi-Tenant Architecture**: Support for lender companies and their corporate clients
+- **Session Authentication & Authorization**: Server-side sessions (express-session + connect-mongo) in an httpOnly cookie, with role hierarchy
+- **Multi-Tenant Architecture**: Support for lender companies and their employer clients
 - **Comprehensive Loan Management**: Full lifecycle from application to repayment
 - **Role-Based Access Control**: 6 distinct user roles with specific permissions
 - **Real-Time Dashboard Analytics**: Role-specific dashboard statistics
@@ -42,14 +42,22 @@ MONGODB_URI=mongodb://localhost:27017/ndalamahub
 # Or use MongoDB Atlas:
 # MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/ndalamahub
 
-# JWT Configuration
-JWT_SECRET=your-super-secret-jwt-key-change-this-in-production-minimum-32-characters
+# Session Configuration (required; server exits at boot if missing)
+SESSION_SECRET=change-me-to-a-long-random-string
 
-# Optional: Email Configuration (for password reset)
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=your-email@gmail.com
-SMTP_PASS=your-app-password
+# Origins allowed to call the API with the session cookie
+CORS_ORIGIN=http://localhost:5173
+APP_URL=http://localhost:5173
+
+# Optional: Email for password reset (Resend). Unset RESEND_API_KEY = sending no-ops with a warning
+RESEND_API_KEY=
+FROM_EMAIL=support@example.com
+FROM_NAME=NdalamaHub
+OWNER_ALERT_EMAIL=
+
+# Optional: Telegram alerts
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
 
 # Optional: File Upload Configuration
 UPLOAD_PATH=./uploads
@@ -106,7 +114,7 @@ server/
 ├── utils/
 │   ├── auth.js               # Authentication utilities
 │   ├── seeder.js             # Database seeding utilities
-│   └── seedSuperUser.js      # Initial super user creation
+│   └── seedSuperUser.js      # Initial platform admin creation
 ├── package.json              # Dependencies and scripts
 ├── server.js                 # Main application entry point
 └── README.md                 # This file
@@ -118,80 +126,62 @@ The system implements a hierarchical role-based access control with 6 distinct r
 
 ### Role Hierarchy (Highest to Lowest)
 
-1. **Super User** (`super_user`) - Level 5
-   - Full system administration rights
-   - Manage all companies and users across the system
-   - Configure system-wide settings
-   - Access all endpoints without restrictions
+1. **Platform Admin** (`platform_admin`) - Level 5
+   - Nexus-level administration across all lender tenants
+   - Configure platform settings and per-lender billing
+   - Passes every role check
 
 2. **Lender Admin** (`lender_admin`) - Level 4
-   - Manage lending company operations
-   - Create and manage corporate client companies
-   - Access loans from their company and client companies
-   - Disburse and manage loan repayments
-   - Cannot create additional lender companies
+   - Manage one lender: products, staff, employer clients
+   - Disburse loans, record repayments, mark defaults
 
-3. **Corporate Admin** (`corporate_admin`) - Level 3
-   - Manage their corporate company settings
-   - Oversee all company operations and HR functions
-   - Access company-wide reports and analytics
-   - Manage company users (create, edit, delete)
+3. **Lender Officer** (`lender_officer`) - Level 3
+   - Process applications and record repayments
+   - Approves direct loans only
 
-4. **Corporate HR** (`corporate_hr`) - Level 2
-   - Approve and reject employee loan applications
-   - Manage employee records within their company
-   - Access HR-specific dashboards and reports
-   - Create and manage corporate users and other HR staff
+4. **Employer Admin** (`employer_admin`) - Level 2
+   - Run an employer account and its users
+   - Access company-wide reports
 
-5. **Lender User** (`lender_user`) - Level 1
-   - Process loan applications and payments
-   - View loans related to their lender company
-   - Generate basic reports for assigned portfolios
+5. **Employer HR** (`employer_hr`) - Level 1
+   - Review employee loan applications
+   - Read-only on repayment data
 
-6. **Corporate User** (`corporate_user`) - Level 0
-   - Submit personal loan applications
-   - View own loan status and history
-   - Make loan payments and track repayments
-   - Access personal dashboard with loan summary
+6. **Borrower** (`borrower`) - Level 0
+   - Apply for loans (NRC required, unique per company; email optional)
+   - View own loan status and repay
 
 ### Permission Matrix
 
-| Action | Super User | Lender Admin | Corporate Admin | Corporate HR | Lender User | Corporate User |
-|--------|------------|--------------|-----------------|--------------|-------------|----------------|
-| Create Companies | ✅ All | ✅ Corporate only | ❌ | ❌ | ❌ | ❌ |
-| Manage Users | ✅ All | ✅ Company scope | ✅ Company scope | ✅ Company scope | ❌ | ❌ |
-| Submit Loans | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Approve Loans | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| Action | Platform Admin | Lender Admin | Lender Officer | Employer Admin | Employer HR | Borrower |
+|--------|----------------|--------------|----------------|----------------|-------------|----------|
+| Manage Users | ✅ All | ✅ Lender scope | ❌ | ✅ Company scope | ✅ Company scope | ❌ |
+| Submit Loans | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Approve/Reject Loans | ✅ | ✅ | ✅ (direct loans) | ✅ | ✅ | ❌ |
 | Disburse Loans | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| View All Loans | ✅ | ✅ Portfolio | ✅ Company | ✅ Company | ✅ Portfolio | ❌ Own only |
-| Access Reports | ✅ All | ✅ Portfolio | ✅ Company | ✅ Company | ✅ Limited | ❌ |
+| Record Repayments | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Access Reports | ✅ All | ✅ Portfolio | ✅ Portfolio | ✅ Company | ✅ Limited | ❌ |
 | System Settings | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+
+Exact guards live in `server/routes/*` (`authorize` / `authorizeMinRole`) and tenant scoping in `server/utils/tenantScope.js`.
 
 ## 🔐 Authentication & Security
 
-### JWT Token Structure
+### Session Cookie
 
-Authentication uses JWT tokens with the following payload structure:
+Authentication uses server-side sessions (`express-session` + `connect-mongo`, stored in the `sessions` collection). `POST /api/auth/login` regenerates the session and sets an httpOnly cookie named `ndalamahub.sid` (`secure` in production, `sameSite: 'lax'`, rolling ~24h idle expiry, 7-day absolute cap). No token is returned in the response body and none is stored in the browser. The user is reloaded from the database on every request, so deactivating a user takes effect on their very next request. JWT is not used and there is no refresh endpoint.
 
-```json
-{
-  "id": "user_mongodb_id",
-  "username": "user_username",
-  "role": "user_role",
-  "company": "company_mongodb_id",
-  "iat": 1640995200,
-  "exp": 1641600000
-}
-```
+Unsafe-method requests (POST/PUT/PATCH/DELETE) whose `Origin` header does not match `CORS_ORIGIN` / `APP_URL` are rejected. Clients must send credentials on every request.
 
 ### Frontend Integration Guidelines
 
 #### 1. Authentication Flow
 
 ```javascript
-// Login request
+// Login request: the server sets the httpOnly session cookie
 const loginResponse = await fetch('http://localhost:5000/api/auth/login', {
   method: 'POST',
+  credentials: 'include',
   headers: {
     'Content-Type': 'application/json',
   },
@@ -201,21 +191,18 @@ const loginResponse = await fetch('http://localhost:5000/api/auth/login', {
   })
 });
 
-const { token, user } = await loginResponse.json();
-
-// Store token for subsequent requests
-localStorage.setItem('token', token);
-localStorage.setItem('user', JSON.stringify(user));
+const { user } = await loginResponse.json();
+// Keep the user in memory (e.g. React state). On a page refresh, call GET /auth/me to rehydrate.
 ```
 
 #### 2. Making Authenticated Requests
 
 ```javascript
-// Include token in Authorization header
+// The browser attaches the session cookie; no Authorization header is needed
 const response = await fetch('http://localhost:5000/api/loans', {
   method: 'GET',
+  credentials: 'include',
   headers: {
-    'Authorization': `Bearer ${localStorage.getItem('token')}`,
     'Content-Type': 'application/json',
   }
 });
@@ -229,9 +216,7 @@ const data = await response.json();
 const handleApiResponse = async (response) => {
   if (!response.ok) {
     if (response.status === 401) {
-      // Token expired or invalid - redirect to login
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
+      // Session expired or invalid - redirect to login
       window.location.href = '/login';
       return;
     }
@@ -248,22 +233,21 @@ const handleApiResponse = async (response) => {
 
 ```javascript
 // Example utility function for role checking
-const getCurrentUser = () => {
-  const userStr = localStorage.getItem('user');
-  return userStr ? JSON.parse(userStr) : null;
-};
+// currentUser comes from the login response or GET /auth/me, held in memory
+let currentUser = null;
+const getCurrentUser = () => currentUser;
 
 const hasPermission = (requiredRole) => {
   const user = getCurrentUser();
   if (!user) return false;
   
   const roleHierarchy = {
-    'super_user': 5,
+    'platform_admin': 5,
     'lender_admin': 4,
-    'corporate_admin': 3,
-    'corporate_hr': 2,
-    'lender_user': 1,
-    'corporate_user': 0
+    'lender_officer': 3,
+    'employer_admin': 2,
+    'employer_hr': 1,
+    'borrower': 0
   };
   
   return roleHierarchy[user.role] >= roleHierarchy[requiredRole];
@@ -271,7 +255,7 @@ const hasPermission = (requiredRole) => {
 
 // Usage in React components
 const CanManageUsers = ({ children }) => {
-  return hasPermission('corporate_hr') ? children : null;
+  return hasPermission('employer_hr') ? children : null;
 };
 ```
 
@@ -287,11 +271,10 @@ http://localhost:5000/api
 | Method | Endpoint | Access | Description |
 |--------|----------|--------|-------------|
 | POST | `/auth/login` | Public | User login with username/password |
-| POST | `/auth/register` | Public | Register new user (with restrictions) |
-| POST | `/auth/refresh` | Public | Refresh JWT token |
 | POST | `/auth/forgot-password` | Public | Request password reset |
-| POST | `/auth/reset-password` | Public | Reset password with token |
-| POST | `/auth/logout` | Private | Logout user (client-side token cleanup) |
+| POST | `/auth/reset-password` | Public | Reset password with emailed reset token |
+| POST | `/auth/change-password` | Private | Change own password |
+| POST | `/auth/logout` | Private | Destroy the server session and clear the cookie |
 | GET | `/auth/me` | Private | Get current user profile |
 
 #### Login Request Example
@@ -302,14 +285,16 @@ POST /api/auth/login
   "password": "password123"
 }
 
-Response:
+Response (also sets the httpOnly `ndalamahub.sid` cookie; no token in the body):
 {
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
   "user": {
     "id": "64f5d8b8e1234567890abcde",
     "username": "admin",
-    "role": "super_user",
-    "name": "Admin User"
+    "role": "platform_admin",
+    "company": "64f5d8b8e1234567890abcdf",
+    "firstName": "Jane",
+    "lastName": "Doe",
+    "email": "jane@example.com"
   }
 }
 ```
@@ -318,12 +303,12 @@ Response:
 
 | Method | Endpoint | Access | Description |
 |--------|----------|--------|-------------|
-| GET | `/users` | corporate_hr+ | Get all users (company-scoped) |
+| GET | `/users` | employer_hr+ | Get all users (company-scoped) |
 | GET | `/users/:id` | Private | Get user by ID |
-| POST | `/users` | corporate_hr+ | Create new user |
+| POST | `/users` | employer_hr+ | Create new user |
 | PUT | `/users/:id` | Private | Update user (own or authorized) |
 | PUT | `/users/:id/password` | Private | Change user password |
-| DELETE | `/users/:id` | corporate_hr+ | Delete user |
+| DELETE | `/users/:id` | employer_hr+ | Delete user |
 
 #### Create User Request Example
 ```json
@@ -335,7 +320,7 @@ POST /api/users
   "email": "john.doe@company.com",
   "phone": "+260971234567",
   "password": "securePassword123",
-  "role": "corporate_user",
+  "role": "borrower",
   "company": "64f5d8b8e1234567890abcde",
   "department": "Finance",
   "employeeId": "EMP001"
@@ -347,11 +332,11 @@ POST /api/users
 | Method | Endpoint | Access | Description |
 |--------|----------|--------|-------------|
 | GET | `/companies` | Private | Get all companies (role-filtered) |
-| POST | `/companies` | super_user / lender_admin* | Create new company |
-| PUT | `/companies/:id` | super_user | Update company |
-| DELETE | `/companies/:id` | super_user | Delete company |
+| POST | `/companies` | platform_admin / lender_admin* | Create new company |
+| PUT | `/companies/:id` | platform_admin | Update company |
+| DELETE | `/companies/:id` | platform_admin | Delete company |
 
-*Note: Lender admins can only create corporate companies linked to their lender company.
+*Note: Lender admins can only create employer companies linked to their lender company.
 
 #### Create Company Request Example
 ```json
@@ -384,11 +369,11 @@ POST /api/companies
 | GET | `/loans` | Private | Get loans (role-filtered, with pagination) |
 | GET | `/loans/:id` | Private | Get loan details by ID |
 | GET | `/loans/:id/summary` | Private | Get loan summary |
-| POST | `/loans` | corporate_user+ | Submit loan application |
-| PUT | `/loans/:id/approve` | corporate_hr+ | Approve loan application |
-| PUT | `/loans/:id/reject` | corporate_hr+ | Reject loan application |
-| PUT | `/loans/:id/disburse` | lender_admin+ | Disburse approved loan |
-| PUT | `/loans/:id/repayment` | lender_admin+ | Record loan repayment |
+| POST | `/loans` | borrower | Submit loan application |
+| PUT | `/loans/:id/approve` | employer_hr+ (excl. borrower) | Approve loan application |
+| PUT | `/loans/:id/reject` | employer_hr+ (excl. borrower) | Reject loan application |
+| PUT | `/loans/:id/disburse` | lender_admin | Disburse approved loan |
+| PUT | `/loans/:id/repayment` | lender_admin, lender_officer | Record loan repayment |
 
 #### Loan Application Request Example
 ```json
@@ -418,8 +403,8 @@ PUT /api/loans/:id/approve
 
 | Method | Endpoint | Access | Description |
 |--------|----------|--------|-------------|
-| GET | `/dashboard/stats` | corporate_admin+ | Admin dashboard statistics |
-| GET | `/dashboard/hr-stats` | corporate_hr+ | HR dashboard statistics |
+| GET | `/dashboard/stats` | employer_admin+ | Admin dashboard statistics |
+| GET | `/dashboard/hr-stats` | employer_hr+ | HR dashboard statistics |
 | GET | `/dashboard/user-stats` | Private | User personal dashboard |
 
 #### Dashboard Response Example
@@ -450,11 +435,11 @@ GET /api/dashboard/user-stats
 
 | Method | Endpoint | Access | Description |
 |--------|----------|--------|-------------|
-| GET | `/reports/overview` | corporate_hr+ | Overview statistics |
-| GET | `/reports/active-loans` | corporate_hr+ | Active loans report |
-| GET | `/reports/overdue-loans` | corporate_hr+ | Overdue loans report |
-| GET | `/reports/upcoming-payments` | corporate_hr+ | Upcoming payments report |
-| GET | `/reports/:type/export/:format` | corporate_hr+ | Export reports (CSV/JSON) |
+| GET | `/reports/overview` | employer_hr+ | Overview statistics |
+| GET | `/reports/active-loans` | employer_hr+ | Active loans report |
+| GET | `/reports/overdue-loans` | employer_hr+ | Overdue loans report |
+| GET | `/reports/upcoming-payments` | employer_hr+ | Upcoming payments report |
+| GET | `/reports/:type/export/:format` | employer_hr+ | Export reports (CSV/JSON) |
 
 ### ⚙️ System Routes (`/api/system`)
 
@@ -462,7 +447,7 @@ GET /api/dashboard/user-stats
 |--------|----------|--------|-------------|
 | GET | `/system/info` | lender_admin+ | System information |
 | GET | `/system/overview` | platform_admin | Platform overview: lender counts, MRR, totals, health, recent billing activity |
-| GET | `/system/health` | corporate_admin+ | Health check |
+| GET | `/system/health` | employer_admin+ | Health check |
 
 ### 🏥 Health Check
 
@@ -525,12 +510,10 @@ class ApiService {
   }
 
   async request(endpoint, options = {}) {
-    const token = localStorage.getItem('token');
-    
     const config = {
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
-        ...(token && { 'Authorization': `Bearer ${token}` }),
         ...options.headers,
       },
       ...options,
@@ -540,7 +523,6 @@ class ApiService {
     
     if (!response.ok) {
       if (response.status === 401) {
-        localStorage.removeItem('token');
         window.location.href = '/login';
         return;
       }
@@ -608,32 +590,27 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (token) {
-      ApiService.getCurrentUser()
-        .then(response => {
-          setUser(response.data.user);
-        })
-        .catch(() => {
-          localStorage.removeItem('token');
-        })
-        .finally(() => {
-          setLoading(false);
-        });
-    } else {
-      setLoading(false);
-    }
+    // The session cookie decides whether this succeeds
+    ApiService.getCurrentUser()
+      .then(response => {
+        setUser(response.data.user);
+      })
+      .catch(() => {
+        setUser(null);
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }, []);
 
   const login = async (username, password) => {
     const response = await ApiService.login(username, password);
-    localStorage.setItem('token', response.token);
     setUser(response.user);
     return response;
   };
 
-  const logout = () => {
-    localStorage.removeItem('token');
+  const logout = async () => {
+    await ApiService.request('/auth/logout', { method: 'POST' });
     setUser(null);
   };
 
@@ -641,12 +618,12 @@ export const AuthProvider = ({ children }) => {
     if (!user) return false;
     
     const roleHierarchy = {
-      'super_user': 5,
+      'platform_admin': 5,
       'lender_admin': 4,
-      'corporate_admin': 3,
-      'corporate_hr': 2,
-      'lender_user': 1,
-      'corporate_user': 0
+      'lender_officer': 3,
+      'employer_admin': 2,
+      'employer_hr': 1,
+      'borrower': 0
     };
     
     return roleHierarchy[user.role] >= roleHierarchy[requiredRole];
@@ -720,12 +697,13 @@ export default ProtectedRoute;
 NODE_ENV=production
 PORT=5000
 MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/ndalamahub
-JWT_SECRET=your-production-jwt-secret-minimum-32-characters-long
+SESSION_SECRET=change-me-to-a-long-random-string
 CORS_ORIGIN=https://your-frontend-domain.com
+APP_URL=https://your-frontend-domain.com
 ```
 
 ### Security Checklist
-- [ ] Use strong JWT secret (minimum 32 characters)
+- [ ] Use a long random SESSION_SECRET
 - [ ] Configure MongoDB Atlas with IP whitelist
 - [ ] Set up proper CORS origins
 - [ ] Enable MongoDB Atlas encryption
@@ -763,13 +741,13 @@ Use tools like Postman, Insomnia, or Thunder Client with the following base conf
 - **Base URL**: `http://localhost:5000/api`
 - **Headers**: 
   - `Content-Type: application/json`
-  - `Authorization: Bearer YOUR_JWT_TOKEN` (for protected routes)
+  - Log in via `POST /auth/login` first; the client must keep the `ndalamahub.sid` session cookie (Postman and Insomnia do this with a cookie jar)
 
 ### Database Seeding
 The seeder creates:
-- Super user account
+- Platform admin account
 - Sample lender company
-- Sample corporate companies
+- Sample employer companies
 - Test users with different roles
 - Sample loan applications
 
@@ -782,10 +760,12 @@ The seeder creates:
    - Check connection string format
    - Verify network connectivity
 
-2. **JWT Token Invalid**
-   - Check JWT_SECRET configuration
-   - Verify token expiration
-   - Ensure proper token format
+2. **Session / Cookie Issues** (login succeeds but later requests return 401)
+   - Check SESSION_SECRET is set (the server will not boot without it)
+   - Cross-site dev (frontend and API on different sites): set `CROSS_SITE_COOKIE=true` on the API; leave it unset in production
+   - Behind a TLS proxy (e.g. Coolify): `app.set('trust proxy', 1)` is required (already set)
+   - `CORS_ORIGIN` and `APP_URL` must match the client origin exactly, and the client must send credentials (`credentials: 'include'` / axios `withCredentials: true`)
+   - Sessions expire after ~24h idle or 7 days absolute; log in again
 
 3. **CORS Errors**
    - Configure proper CORS origins

@@ -7,7 +7,7 @@ This file describes **current reality only**: what the app is, how to work in it
 - Area detail loads automatically from `.claude/rules/` when you touch matching files: `billing.md`, `auth.md`, `tenancy.md`, `frontend.md`.
 - The full previous version of this file, including its dated state log, is preserved verbatim at `docs/history/CLAUDE-2026-10-21.md` (indexed in `docs/history/README.md`).
 
-**Last updated:** 2026-12-10
+**Last updated:** 2026-12-17
 
 ---
 
@@ -34,7 +34,7 @@ Nexus (platform owner)
 ## 3. Tech stack and gates
 
 - **Monorepo**: root / `client` / `server`, run together with `concurrently` (not formal pnpm workspaces). **pnpm only** (`pnpm@10.12.1` pinned), never npm or yarn.
-- **Backend**: Node, Express **4.21.2** (do not upgrade to 5.x; tried and reverted over a `path-to-regexp` break), Mongoose 8, MongoDB. The Express app is `server/app.js` (what API tests import); `server/server.js` is a thin bootstrap.
+- **Backend**: Node, Express **4.x** (do not upgrade to 5.x; tried and reverted over a `path-to-regexp` break), Mongoose 9 on MongoDB driver 7.9 (pinned by a pnpm override), MongoDB. Mongoose 9 pre hooks take no `next`: throw or return a promise. The Express app is `server/app.js` (what API tests import); `server/server.js` is a thin bootstrap.
 - **Frontend**: React 19, Vite 7, Tailwind **4.1**, shadcn/ui, TanStack Query, React Hook Form + Zod, React Router 7. `docs/UI_SPEC.md` is the design source of truth.
 - **Auth**: server-side sessions (`express-session` + `connect-mongo`). No JWT anywhere. Detail: `.claude/rules/auth.md`.
 - **Email/alerts**: `server/utils/email.js` (Resend) and `server/utils/telegram.js`. Both never throw and no-op with a warning when unconfigured.
@@ -42,7 +42,7 @@ Nexus (platform owner)
 - **Scheduled jobs** (`server/jobs/scheduler.js`, node-cron, Africa/Lusaka; off when `NODE_ENV=test` or `ENABLE_CRON=false`): 01:00 `markOverdueInstallments`, 01:30 `rolloverLoans`, 02:00 `expireSubscriptions`, 08:00 `sendPaymentReminders`, and every 10 min `reconcileLipilaAttempts` (Lipila collection sweep). Manual triggers: `pnpm job:overdue | job:rollover | job:subscriptions | job:reminders | job:lipila`. Standalone runner scripts don't load `app.js`, so they must `require()` every model they populate. Single-process assumption: running more than one server instance needs a job lock first.
 
 **Gates**
-- Server: `cd server && pnpm test` (Jest 30, Supertest, `mongodb-memory-server`). Model/utility tests in `server/utils/__tests__/`; every HTTP-level test in `server/tests/api/`, even if a phase doc names another path. On spurious memory-server timeouts, rerun with `--runInBand`.
+- Server: `cd server && pnpm test` (Jest 30, Supertest, `mongodb-memory-server`). `tests/helpers/jest.env.js` pins mongod 7.0.14 (8.x binaries need macOS 14+) and hands the driver `os` for every test connection (driver 7's dynamic `import('os')` fails inside Jest). Model/utility tests in `server/utils/__tests__/`; every HTTP-level test in `server/tests/api/`, even if a phase doc names another path. On spurious memory-server timeouts, rerun with `--runInBand`.
 - `server/tests/api/hotfix-regressions.test.js` pins the 2026-07-10 authorization fixes and must stay green.
 - A `test.failing` entry marks a known, deliberately unfixed defect.
 - Client: `cd client && pnpm lint && pnpm build && pnpm test` (Vitest + RTL, deliberately minimal, UI_SPEC §14).

@@ -101,7 +101,8 @@ describe('Companies tenancy', () => {
         .put(`/api/companies/${fx.lenderA._id}`)
         .set(await authHeader(fx.lenderAdminA))
         .send({ lendingModel: 'direct' });
-      expect(res.status).toBe(200);
+      // lender_admin updates are allow-listed: lendingModel alone is not an allowed field.
+      expect(res.status).toBe(400);
       const after = await Company.findById(fx.lenderA._id);
       expect(after.lendingModel).toBe(before.lendingModel);
     });

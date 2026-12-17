@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const router = express.Router();
 const Company = require('../models/Company');
 const { requireAuth, authorize, authorizeRole, authorizeMinRole } = require('../middleware/auth');
+const { buildLenderAdminCompanyUpdate } = require('../utils/companyUpdateAllowlist');
 const { isPlatformAdmin, idsEqual, companyScopeFilter, canReadCompany, canEditLenderSettings } = require('../utils/tenantScope');
 
 // @route   GET /api/companies
@@ -186,23 +187,27 @@ router.put('/:id', requireAuth, async (req, res) => {
                 return res.status(403).json({ message: 'Access denied: Cannot update this company' });
             }
 
-            // Don't allow changing company type, lender relationships, or the
-            // lending model (a lender flipping its operating model is a
-            // platform-level act, per the Manifi launch decisions)
-            const updateData = { ...req.body };
-            delete updateData.type;
-            delete updateData.lenderCompany;
-            delete updateData.corporateClients;
-            delete updateData.lendingModel;
-            delete updateData.publicIntake;
-            // Billing state is platform-managed; a tenant must not be able to
-            // extend its own subscription or touch reminder bookkeeping.
-            delete updateData.subscription;
-            Object.keys(updateData).forEach((k) => { if (k.startsWith('subscription.')) delete updateData[k]; });
+            // Allow-list only (never a deny-list): an own lender company may only
+            // edit its profile; linked employer clients get their client-profile
+            // fields. Everything else (settings, billing, lendingModel, intake,
+            // type, relationships) is platform-managed or has its own route.
+            let target;
+            if (idsEqual(req.user.company, company._id) && company.type === 'lender') {
+                target = 'ownLender';
+            } else if (company.type === 'corporate' && idsEqual(company.lenderCompany, req.user.company)) {
+                target = 'client';
+            } else {
+                return res.status(403).json({ message: 'Access denied: Cannot update this company' });
+            }
+
+            const built = buildLenderAdminCompanyUpdate(req.body, target);
+            if (built.error) {
+                return res.status(400).json({ message: built.error });
+            }
 
             const updatedCompany = await Company.findByIdAndUpdate(
                 companyId,
-                updateData,
+                { $set: built.$set },
                 { new: true, runValidators: true }
             );
             res.json(updatedCompany);

@@ -1,3 +1,34 @@
+# 2026-12-17 (UI cleanup build: desktop tables, Settings rebuild, phone and tablet layout; branch `build/ui-cleanup`, not merged)
+
+- **Scope**: branch `build/ui-cleanup`, cut from `main` at ce88046, built to `docs/build/ui-cleanup/plan.md` (D1-D6). It covers William's desktop list from 2026-12-16 (5 issues, platform_admin) and the 375/768px audit (11 findings). Two small server changes, S1 and S2, were approved at Checkpoint A. Not merged, not pushed and not deployed.
+- **Units**: L1 layout, T1 loans list, SH settings shell, U1 user management, S1 lending-rules route, C1 company profile, S2 platform overview endpoint, P1 platform overview tab, B1 billing, D1 KPI tiles, LD loan details dialog, SW sweep. Then fix-ups A and B from review and the browser checks.
+- **Server**:
+  - `PUT /api/companies/:id/settings` saves `maxLoanAmount` (> 0) and `allowMultipleLoans` only. It is allowed for platform_admin on any lender, and for lender_admin on their own lender only, through `canEditLenderSettings` in `tenantScope.js`.
+  - `GET /api/system/overview` (platform_admin) returns lender counts, attention list, MRR (cancelled and the platform owner excluded), payments this month (Lusaka month), user and loan totals, health and integration booleans, and the last 10 billing audit rows.
+  - The placeholder `GET/PUT /api/system/settings` and `POST /api/system/backup` routes are removed.
+- **Client**:
+  - Settings is a list-then-detail screen on phones, and its lists switch layout on the Settings content width (Tailwind `@container`, `@2xl`), not the window width. Company Settings is now "Company profile" for lender_admin and is hidden for platform_admin. System Settings is replaced by the read-only "Platform overview".
+  - Users and Billing:
+    - Users are a list with a detail panel, a "⋯" menu, Activate/Deactivate, and a platform_admin company filter. Delete handles the server's "deactivated instead" answer.
+    - Billing has a summary strip, one Manage menu per lender, nowrap status labels, and the platform owner pinned last.
+  - Loans and loan details: the loans table fits at 1280px. The loan details dialog is full screen on phones with sticky actions.
+  - App-wide: money always shows 2 decimals, there is one shared KPI tile, and the sidebar becomes an icon rail on tablets.
+- **Gates**: client lint, build and 156 tests green; server 611/611 green with `--runInBand`; token grep empty.
+- **Browser checks on the dev DB** (platform_admin, DirectLend admin and borrower; 375, 768, 1024 and 1280px):
+  - No horizontal page overflow and no second scrollbar.
+  - A saved lending rule persisted, and was reset to 50,000 afterwards.
+  - Manage menu dialogs close cleanly with no stuck `pointer-events`.
+  - The borrower sees K1,562.50.
+- **Dev DB**: the dev `superadmin` (platform_admin) password was reset to a generated test value for these checks, because the seed password no longer worked.
+- **Not done, follow-ups**:
+  - Outstanding principal is not on the overview, because Loan has no stored principal-balance field.
+  - Attention rows link to Billing, which is not filtered to that lender.
+  - The phone loan card shows the term, not the due date, because the list has no due date.
+- **Pre-existing, found in review**:
+  - The lender_admin branch of `PUT /api/companies/:id` spreads the whole body. A lender_admin can still write `name`, `isActive`, `registrationNumber` and `settings.*` without S1's validation. This needs an allow-list in its own small change.
+  - `GET /auth/me` populates the full company, including `subscription.notes`, for every role.
+- **Lesson**: inside a sidebar and section-list layout, viewport breakpoints (`md:`) are the wrong signal for switching a table to cards. At 768px the Settings content area is only about 400px wide. Container queries fix it. jsdom can't catch this, so it was only found in the browser.
+
 # 2026-12-10 (merged to `main` and deployed; production DB user and container hardened)
 
 - **Lipila build merged** to `main` as 005ff5a and deployed by Coolify (server and client). `LIPILA_ENABLED=false` in production, so online payment stays off. Next: Manifi Billing setup (K300, monthly, online off), then William's production test at **K1** (was K10; runbook §4A, `.claude/rules/billing.md` and CLAUDE.md updated).

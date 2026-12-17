@@ -6,7 +6,7 @@
 |---|---|
 | Repo | `ndalamahub_lms_app` |
 | Branch | `build/ui-cleanup` (cut from `main` @ `ce88046`) |
-| Status | **Approved 2026-12-16 (Checkpoint A passed); building** |
+| Status | **Built and verified 2026-12-17; awaiting William's review before merge** |
 | Orchestrator | Opus (this session): writes briefs, reviews every diff, runs gates |
 | Implementers | Sonnet via the `implementer` agent, one unit at a time |
 
@@ -169,6 +169,7 @@ One local commit per verified unit on `build/ui-cleanup`. At the end: full gates
 
 ## Log
 
+- 2026-12-17: all 12 units, fix-ups A and B, and a container-width fix committed. Reviewer (opus) found no server security defects. Browser checks passed at 375/768/1024/1280. See changelog.md.
 - 2026-12-16: Checkpoint A passed; branch cut.
 - 2026-12-16: plan drafted from William's desktop list (5 issues, 7 screenshots, platform_admin) and the mobile audit (11 findings).
 

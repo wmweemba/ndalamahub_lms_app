@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import api from '@/utils/api';
 import { getCurrentUser, ROLES } from '@/utils/roleUtils';
 import { formatCurrency, formatDate } from '@/lib/format';
-import { MetricCard } from '@/components/dashboard/MetricCard';
+import { KpiTile } from '@/components/ui/kpi-tile';
 import { StatusBreakdownCard } from '@/components/dashboard/StatusBreakdownCard';
 import { StatusPill } from '@/components/ui/status-pill';
 import { DashboardLoading, DashboardError } from '@/components/dashboard/QueryState';
@@ -36,15 +36,15 @@ export function EmployerDashboard() {
         </p>
       </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
-        <MetricCard
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+        <KpiTile
           label="Total employees"
           value={employeeStats.totalEmployees}
           sub={`${employeeStats.employeesWithLoans} with loans`}
         />
-        <MetricCard label="Outstanding balance" value={formatCurrency(l.totalOutstandingBalance)} tint="periwinkle" />
-        <MetricCard label="Pending approvals" value={pendingApprovals} sub="Requiring your attention" tint="accent" />
-        <MetricCard label="Active loans" value={l.activeLoans} sub={formatCurrency(l.activeLoanAmount)} />
+        <KpiTile label="Outstanding balance" value={formatCurrency(l.totalOutstandingBalance)} tone="info" />
+        <KpiTile label="Pending approvals" value={pendingApprovals} sub="Requiring your attention" tone="accent" />
+        <KpiTile label="Active loans" value={l.activeLoans} sub={formatCurrency(l.activeLoanAmount)} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[1.3fr_1fr] gap-4 mb-5">

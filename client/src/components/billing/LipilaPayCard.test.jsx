@@ -37,7 +37,7 @@ describe('LipilaPayCard', () => {
 
     fireEvent.change(screen.getByLabelText('Mobile money number'), { target: { value: '0971234567' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Pay K300' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Pay K300.00' }));
     });
     expect(api.post).toHaveBeenCalledWith('/billing/lipila/initiate', { msisdn: '0971234567' });
     expect(screen.getByText(/Approve the PIN prompt/)).toBeInTheDocument();
@@ -55,7 +55,7 @@ describe('LipilaPayCard', () => {
     setup();
     fireEvent.change(screen.getByLabelText('Mobile money number'), { target: { value: '12' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Pay K300' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Pay K300.00' }));
     });
     expect(
       screen.getByText('Enter a Zambian mobile number, like 0971234567 or 0571234567')
@@ -69,7 +69,7 @@ describe('LipilaPayCard', () => {
     setup();
     fireEvent.change(screen.getByLabelText('Mobile money number'), { target: { value: '0571234567' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Pay K300' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Pay K300.00' }));
     });
     await act(async () => { await vi.advanceTimersByTimeAsync(151000); });
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();

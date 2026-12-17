@@ -1,8 +1,10 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const Company = require('../models/Company');
-const { requireAuth, authorizeRole, authorizeMinRole } = require('../middleware/auth');
-const { isPlatformAdmin, idsEqual, companyScopeFilter, canReadCompany } = require('../utils/tenantScope');
+const { requireAuth, authorize, authorizeRole, authorizeMinRole } = require('../middleware/auth');
+const { buildLenderAdminCompanyUpdate } = require('../utils/companyUpdateAllowlist');
+const { isPlatformAdmin, idsEqual, companyScopeFilter, canReadCompany, canEditLenderSettings } = require('../utils/tenantScope');
 
 // @route   GET /api/companies
 // @desc    Get companies based on user role
@@ -90,6 +92,61 @@ router.post('/', requireAuth, async (req, res) => {
     }
 });
 
+// @route   PUT /api/companies/:id/settings
+// @desc    Save a lender's enforced lending rules (maxLoanAmount, allowMultipleLoans)
+// @access  Private (platform_admin on any lender; lender_admin on own lender only)
+router.put('/:id/settings', requireAuth, authorize('lender_admin', 'platform_admin'), async (req, res) => {
+    try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(404).json({ success: false, message: 'Company not found' });
+        }
+        const company = await Company.findById(req.params.id).select('type settings');
+        if (!company) {
+            return res.status(404).json({ success: false, message: 'Company not found' });
+        }
+        if (company.type !== 'lender') {
+            // Platform admin gets a clear 400; a lender_admin on a non-lender
+            // company they don't own as a lender is denied below.
+            if (isPlatformAdmin(req.user)) {
+                return res.status(400).json({ success: false, message: 'Lending rules can only be set on lender companies' });
+            }
+            return res.status(403).json({ success: false, message: 'Access denied: Cannot update this company' });
+        }
+        if (!canEditLenderSettings(req.user, company)) {
+            return res.status(403).json({ success: false, message: 'Access denied: Cannot update this company' });
+        }
+
+        const input = (req.body && typeof req.body.settings === 'object' && req.body.settings !== null)
+            ? req.body.settings
+            : (req.body || {});
+        const has = (k) => Object.prototype.hasOwnProperty.call(input, k) && input[k] !== undefined;
+        const $set = {};
+
+        if (has('maxLoanAmount')) {
+            const v = input.maxLoanAmount;
+            if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
+                return res.status(400).json({ success: false, message: 'maxLoanAmount must be a number greater than 0' });
+            }
+            $set['settings.maxLoanAmount'] = v;
+        }
+        if (has('allowMultipleLoans')) {
+            if (typeof input.allowMultipleLoans !== 'boolean') {
+                return res.status(400).json({ success: false, message: 'allowMultipleLoans must be true or false' });
+            }
+            $set['settings.allowMultipleLoans'] = input.allowMultipleLoans;
+        }
+        if (Object.keys($set).length === 0) {
+            return res.status(400).json({ success: false, message: 'Provide maxLoanAmount and/or allowMultipleLoans' });
+        }
+
+        const updated = await Company.findByIdAndUpdate(company._id, { $set }, { returnDocument: 'after' }).select('settings');
+        res.json({ success: true, data: { settings: updated.settings } });
+    } catch (error) {
+        console.error('Update lender settings error:', error);
+        res.status(500).json({ success: false, message: 'Server error' });
+    }
+});
+
 // @route   PUT /api/companies/:id
 // @desc    Update company
 // @access  Private (Super user and lender admin for their companies)
@@ -120,7 +177,7 @@ router.put('/:id', requireAuth, async (req, res) => {
             const updatedCompany = await Company.findByIdAndUpdate(
                 companyId,
                 body,
-                { new: true, runValidators: true }
+                { returnDocument: 'after', runValidators: true }
             );
             res.json(updatedCompany);
         }
@@ -130,24 +187,28 @@ router.put('/:id', requireAuth, async (req, res) => {
                 return res.status(403).json({ message: 'Access denied: Cannot update this company' });
             }
 
-            // Don't allow changing company type, lender relationships, or the
-            // lending model (a lender flipping its operating model is a
-            // platform-level act, per the Manifi launch decisions)
-            const updateData = { ...req.body };
-            delete updateData.type;
-            delete updateData.lenderCompany;
-            delete updateData.corporateClients;
-            delete updateData.lendingModel;
-            delete updateData.publicIntake;
-            // Billing state is platform-managed; a tenant must not be able to
-            // extend its own subscription or touch reminder bookkeeping.
-            delete updateData.subscription;
-            Object.keys(updateData).forEach((k) => { if (k.startsWith('subscription.')) delete updateData[k]; });
+            // Allow-list only (never a deny-list): an own lender company may only
+            // edit its profile; linked employer clients get their client-profile
+            // fields. Everything else (settings, billing, lendingModel, intake,
+            // type, relationships) is platform-managed or has its own route.
+            let target;
+            if (idsEqual(req.user.company, company._id) && company.type === 'lender') {
+                target = 'ownLender';
+            } else if (company.type === 'corporate' && idsEqual(company.lenderCompany, req.user.company)) {
+                target = 'client';
+            } else {
+                return res.status(403).json({ message: 'Access denied: Cannot update this company' });
+            }
+
+            const built = buildLenderAdminCompanyUpdate(req.body, target);
+            if (built.error) {
+                return res.status(400).json({ message: built.error });
+            }
 
             const updatedCompany = await Company.findByIdAndUpdate(
                 companyId,
-                updateData,
-                { new: true, runValidators: true }
+                { $set: built.$set },
+                { returnDocument: 'after', runValidators: true }
             );
             res.json(updatedCompany);
         }
@@ -169,7 +230,7 @@ router.put('/:id', requireAuth, async (req, res) => {
             const updatedCompany = await Company.findByIdAndUpdate(
                 companyId,
                 updateData,
-                { new: true, runValidators: true }
+                { returnDocument: 'after', runValidators: true }
             );
             res.json(updatedCompany);
         }

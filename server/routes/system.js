@@ -1,8 +1,12 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const User = require('../models/User');
 const Company = require('../models/Company');
 const Loan = require('../models/Loan');
+const SubscriptionPayment = require('../models/SubscriptionPayment');
+const BillingAuditLog = require('../models/BillingAuditLog');
+const appPackage = require('../package.json');
 const { requireAuth, authorizeMinRole } = require('../middleware/auth');
 const { userScopeFilter, companyScopeFilter, loanScopeFilter } = require('../utils/tenantScope');
 
@@ -45,145 +49,162 @@ router.get('/info', requireAuth, authorizeMinRole('lender_admin'), async (req, r
   }
 });
 
-// @route   GET /api/system/settings
-// @desc    Get system settings
+// @route   GET /api/system/overview
+// @desc    Platform overview: lenders, revenue, totals, health, recent billing activity
 // @access  Private (Platform Admin only)
-router.get('/settings', requireAuth, authorizeMinRole('platform_admin'), async (req, res) => {
+const LENDER_STATUSES = ['trialing', 'active', 'past_due', 'read_only', 'suspended', 'cancelled'];
+const MONTHLY_DIVISOR = { monthly: 1, quarterly: 3, biannual: 6, annual: 12 };
+const LUSAKA_OFFSET_MS = 2 * 60 * 60 * 1000; // UTC+2, no DST
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const lusakaMonthRange = (now = new Date()) => {
+  const shifted = new Date(now.getTime() + LUSAKA_OFFSET_MS);
+  const y = shifted.getUTCFullYear();
+  const m = shifted.getUTCMonth();
+  return {
+    start: new Date(Date.UTC(y, m, 1) - LUSAKA_OFFSET_MS),
+    end: new Date(Date.UTC(y, m + 1, 1) - LUSAKA_OFFSET_MS)
+  };
+};
+
+const getMongoVersion = async () => {
   try {
-    // In a real application, these would be stored in the database
-    // For now, return default settings
-    const settings = {
-      system: {
-        maintenanceMode: false,
-        allowRegistration: true,
-        sessionTimeout: 30,
-        maxLoginAttempts: 5,
-        backupFrequency: 'daily'
-      },
-      email: {
-        smtpHost: process.env.SMTP_HOST || '',
-        smtpPort: parseInt(process.env.SMTP_PORT) || 587,
-        smtpUser: process.env.SMTP_USER || '',
-        smtpPassword: '', // Never return password
-        smtpSecure: true,
-        fromEmail: process.env.FROM_EMAIL || '',
-        fromName: process.env.FROM_NAME || 'NdalamaHub'
-      },
-      notifications: {
-        emailEnabled: true,
-        smsEnabled: false,
-        pushEnabled: true,
-        adminEmail: process.env.ADMIN_EMAIL || ''
-      },
-      api: {
-        rateLimit: 100,
-        enableCors: true,
-        allowedOrigins: process.env.ALLOWED_ORIGINS || '',
-        apiVersion: 'v1'
-      }
-    };
-
-    res.json({
-      success: true,
-      data: settings
-    });
-
-  } catch (error) {
-    console.error('Get system settings error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to get system settings',
-      error: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error'
-    });
+    const info = await mongoose.connection.db.admin().serverInfo();
+    return info.version || null;
+  } catch (e) {
+    return null;
   }
-});
+};
 
-// @route   PUT /api/system/settings
-// @desc    Update system settings
-// @access  Private (Super User only)
-router.put('/settings', requireAuth, authorizeMinRole('platform_admin'), async (req, res) => {
+router.get('/overview', requireAuth, authorizeMinRole('platform_admin'), async (req, res) => {
   try {
-    const { system, email, notifications, api } = req.body;
+    const now = new Date();
+    const soon = new Date(now.getTime() + 7 * DAY_MS);
+    const { start, end } = lusakaMonthRange(now);
 
-    // In a real application, you would save these to the database
-    // For now, just validate and return success
-    
-    // Basic validation
-    if (system) {
-      if (system.sessionTimeout && (system.sessionTimeout < 5 || system.sessionTimeout > 480)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Session timeout must be between 5 and 480 minutes'
-        });
-      }
-      
-      if (system.maxLoginAttempts && (system.maxLoginAttempts < 3 || system.maxLoginAttempts > 10)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Max login attempts must be between 3 and 10'
-        });
-      }
-    }
+    // The platform owner's own company is stored as a lender; keep it out of lender/revenue figures.
+    const ownerId = req.user.company ? (req.user.company._id || req.user.company) : null;
+    const lenderFilter = { type: 'lender' };
+    if (ownerId) lenderFilter._id = { $ne: ownerId };
+    const paymentFilter = { createdAt: { $gte: start, $lt: end } };
+    if (ownerId) paymentFilter.lenderCompany = { $ne: ownerId };
 
-    if (email) {
-      if (email.smtpPort && (email.smtpPort < 1 || email.smtpPort > 65535)) {
-        return res.status(400).json({
-          success: false,
-          message: 'SMTP port must be between 1 and 65535'
-        });
-      }
-    }
+    const [
+      lenderStatusAgg, attentionDocs, billingLenders, paymentAgg,
+      userAgg, loanAgg, mongoVersion, auditRows
+    ] = await Promise.all([
+      Company.aggregate([
+        { $match: lenderFilter },
+        // A lender with no stored status is trialing (same default as middleware/subscription.js).
+        { $group: { _id: { $ifNull: ['$subscription.status', 'trialing'] }, count: { $sum: 1 } } }
+      ]),
+      Company.find({
+        ...lenderFilter,
+        $or: [
+          { 'subscription.status': { $in: ['past_due', 'read_only', 'suspended'] } },
+          { 'subscription.status': { $in: ['trialing', null] }, 'subscription.trialEndsAt': { $lte: soon } },
+          { 'subscription.status': 'active', 'subscription.currentPeriodEnd': { $lte: soon } }
+        ]
+      }).select('name subscription.status subscription.currentPeriodEnd subscription.trialEndsAt').lean(),
+      Company.find({ ...lenderFilter, 'subscription.status': { $ne: 'cancelled' }, 'subscription.billing.amount': { $gt: 0 } })
+        .select('subscription.billing.amount subscription.billing.interval').lean(),
+      SubscriptionPayment.aggregate([
+        { $match: paymentFilter },
+        { $group: { _id: null, count: { $sum: 1 }, total: { $sum: '$amount' } } }
+      ]),
+      User.aggregate([
+        { $match: { isActive: true } },
+        { $group: { _id: '$role', count: { $sum: 1 } } }
+      ]),
+      Loan.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
+      getMongoVersion(),
+      BillingAuditLog.find().sort({ createdAt: -1 }).limit(10)
+        .populate('lenderCompany', 'name')
+        .populate('performedBy', 'firstName lastName username')
+        .select('action source performedBy lenderCompany changedFields createdAt').lean()
+    ]);
 
-    if (api) {
-      if (api.rateLimit && (api.rateLimit < 10 || api.rateLimit > 1000)) {
-        return res.status(400).json({
-          success: false,
-          message: 'Rate limit must be between 10 and 1000 requests per minute'
-        });
-      }
-    }
+    const lenders = { total: 0 };
+    LENDER_STATUSES.forEach((s) => { lenders[s] = 0; });
+    lenderStatusAgg.forEach((r) => {
+      if (r._id in lenders) lenders[r._id] = r.count;
+      lenders.total += r.count;
+    });
 
-    // In a real app, save to database here
-    console.log('System settings would be saved:', { system, email, notifications, api });
+    const attention = attentionDocs
+      .map((c) => {
+        const st = c.subscription?.status || 'trialing';
+        const accessUntil = st === 'trialing' ? c.subscription?.trialEndsAt : c.subscription?.currentPeriodEnd;
+        return { _id: c._id, name: c.name, status: st, accessUntil: accessUntil || null };
+      })
+      .sort((a, b) => {
+        if (!a.accessUntil && !b.accessUntil) return 0;
+        if (!a.accessUntil) return 1;
+        if (!b.accessUntil) return -1;
+        return new Date(a.accessUntil) - new Date(b.accessUntil);
+      })
+      .slice(0, 20);
+    lenders.attention = attention;
+
+    const mrr = billingLenders.reduce((sum, c) => {
+      const b = c.subscription?.billing;
+      const div = MONTHLY_DIVISOR[b?.interval];
+      return div ? sum + b.amount / div : sum;
+    }, 0);
+
+    const toMap = (rows) => rows.reduce((acc, r) => { if (r._id) acc[r._id] = r.count; return acc; }, {});
+    const usersByRole = toMap(userAgg);
 
     res.json({
       success: true,
-      message: 'System settings updated successfully'
-    });
-
-  } catch (error) {
-    console.error('Update system settings error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to update system settings',
-      error: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error'
-    });
-  }
-});
-
-// @route   POST /api/system/backup
-// @desc    Trigger system backup
-// @access  Private (Super User only)
-router.post('/backup', requireAuth, authorizeMinRole('platform_admin'), async (req, res) => {
-  try {
-    // In a real application, this would trigger an actual backup process
-    const backupId = `backup_${Date.now()}`;
-    
-    res.json({
-      success: true,
-      message: 'Backup initiated successfully',
       data: {
-        backupId,
-        status: 'initiated',
-        timestamp: new Date().toISOString()
+        lenders,
+        revenue: {
+          mrr: Math.round(mrr * 100) / 100,
+          currency: 'ZMW',
+          paymentsThisMonth: {
+            count: paymentAgg[0]?.count || 0,
+            total: Math.round((paymentAgg[0]?.total || 0) * 100) / 100
+          }
+        },
+        totals: {
+          usersByRole,
+          borrowers: usersByRole.borrower || 0,
+          loansByStatus: toMap(loanAgg)
+          // outstandingPrincipal intentionally omitted: Loan has no stored principal-balance field
+          // (remainingBalance is computed in getSummary() and includes interest).
+        },
+        health: {
+          uptimeSeconds: Math.floor(process.uptime()),
+          appVersion: appPackage.version,
+          nodeVersion: process.version,
+          mongoVersion,
+          integrations: {
+            email: !!process.env.RESEND_API_KEY,
+            telegram: !!(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID),
+            lipilaConfigured: !!(process.env.LIPILA_API_KEY && process.env.LIPILA_BASE_URL),
+            lipilaEnabled: process.env.LIPILA_ENABLED === 'true',
+            cron: process.env.ENABLE_CRON !== 'false' && process.env.NODE_ENV !== 'test'
+          }
+        },
+        recentBillingActivity: auditRows.map((r) => ({
+          _id: r._id,
+          action: r.action,
+          source: r.source,
+          actor: r.performedBy
+            ? { name: `${r.performedBy.firstName || ''} ${r.performedBy.lastName || ''}`.trim(), username: r.performedBy.username }
+            : null,
+          companyName: r.lenderCompany?.name || null,
+          summary: (r.changedFields || []).join(', '),
+          createdAt: r.createdAt
+        }))
       }
     });
-
   } catch (error) {
-    console.error('Backup error:', error);
+    console.error('Get system overview error:', error);
     res.status(500).json({
       success: false,
-      message: 'Failed to initiate backup',
+      message: 'Failed to get system overview',
       error: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error'
     });
   }

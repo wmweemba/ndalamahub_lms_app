@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { MetricCard } from '@/components/dashboard/MetricCard';
+import { KpiTile } from '@/components/ui/kpi-tile';
 import { StatusBreakdownCard } from '@/components/dashboard/StatusBreakdownCard';
 import { DashboardLoading, DashboardError } from '@/components/dashboard/QueryState';
 import api from '@/utils/api';
@@ -118,11 +118,11 @@ export default function ReportsPage() {
       </header>
 
       {/* Quick Stats Overview */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <MetricCard label="Total loans" value={loansTotal} />
-        <MetricCard label="Active loans" value={stats.loansByStatus.active || 0} tint="periwinkle" />
-        <MetricCard label="Overdue" value={overdueCount} />
-        <MetricCard label="Pending approval" value={stats.loansByStatus.pending_approval || 0} tint="accent" />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+        <KpiTile label="Total loans" value={loansTotal} />
+        <KpiTile label="Active loans" value={stats.loansByStatus.active || 0} tone="info" />
+        <KpiTile label="Overdue" value={overdueCount} />
+        <KpiTile label="Pending approval" value={stats.loansByStatus.pending_approval || 0} tone="accent" />
       </div>
 
       {/* Visual Analytics */}

@@ -232,6 +232,25 @@ function Field({ label, children }) {
   );
 }
 
+const FREQUENCY_PAYMENT_LABEL = {
+  weekly: 'Weekly payment',
+  bi_weekly: 'Fortnightly payment',
+  monthly: 'Monthly payment',
+  quarterly: 'Quarterly payment',
+};
+
+// The loan's per-installment amount is stored as `monthlyPayment` whatever the
+// schedule, so the label has to follow the schedule rather than the field name.
+function getPaymentLabel(loan) {
+  const count = loan.repaymentSchedule?.length;
+  if (count === 1) return 'Payment due';
+  return FREQUENCY_PAYMENT_LABEL[loan.repaymentFrequency] || 'Installment amount';
+}
+
+function formatInstallmentCount(count) {
+  return `${count} ${count === 1 ? 'installment' : 'installments'}`;
+}
+
 function Section({ title, children, className = '' }) {
   return (
     <div className={`pt-4 border-t border-border first:pt-0 first:border-0 ${className}`}>
@@ -387,15 +406,22 @@ export function LoanDetailsDialog({ loan, open, onClose, onUpdate }) {
   return (
     <>
       <Dialog open={open} onOpenChange={onClose}>
-        <DialogContent className="max-w-3xl sm:max-w-[95vw] max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <div className="flex items-center gap-3">
+        <DialogContent
+          className="flex flex-col gap-0 overflow-hidden p-0 sm:p-0 max-w-3xl sm:max-w-[95vw] max-h-[90vh] max-sm:inset-0 max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0"
+        >
+          <DialogHeader className="shrink-0 border-b border-border bg-background px-4 py-3 pr-10 sm:px-6 sm:py-4">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <DialogTitle className="font-mono text-base">{loan.loanNumber}</DialogTitle>
               <StatusPill status={loan.status} />
             </div>
+            {(loan.applicant?.firstName || loan.applicant?.lastName) && (
+              <p className="text-sm text-muted-foreground">
+                {loan.applicant?.firstName} {loan.applicant?.lastName}
+              </p>
+            )}
           </DialogHeader>
 
-          <div className="space-y-4">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6">
             <Section title="Applicant" className="pt-0 border-0">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <Field label="Name">
@@ -417,7 +443,7 @@ export function LoanDetailsDialog({ loan, open, onClose, onUpdate }) {
                 <Field label="Total amount">
                   <span className="font-mono font-medium">{formatCurrency(loan.totalAmount)}</span>
                 </Field>
-                <Field label="Monthly payment">
+                <Field label={getPaymentLabel(loan)}>
                   <span className="font-mono">{formatCurrency(loan.monthlyPayment)}</span>
                 </Field>
                 {loan.remainingBalance !== undefined && (
@@ -461,7 +487,7 @@ export function LoanDetailsDialog({ loan, open, onClose, onUpdate }) {
             <CollateralSection loan={loan} isLenderStaff={isLenderStaff} onUpdate={onUpdate} />
 
             {loan.repaymentSchedule && loan.repaymentSchedule.length > 0 && (
-              <Section title={`Repayment schedule (${loan.repaymentSchedule.length} installments)`}>
+              <Section title={`Repayment schedule (${formatInstallmentCount(loan.repaymentSchedule.length)})`}>
                 <Button variant="outline" size="sm" className="mb-3" onClick={handleExportRepaymentSchedule} disabled={loading}>
                   {loading ? 'Exporting...' : 'Export (Excel)'}
                 </Button>
@@ -500,7 +526,7 @@ export function LoanDetailsDialog({ loan, open, onClose, onUpdate }) {
           </div>
 
           {/* Action Buttons */}
-          <div className="flex flex-col gap-4 mt-6 pt-6 border-t border-border">
+          <div className="flex max-h-[60dvh] shrink-0 flex-col gap-4 overflow-y-auto border-t border-border bg-background px-4 py-3 sm:px-6 sm:py-4">
             {actionError && (
               <div className="w-full bg-status-danger-bg text-status-danger-fg rounded-2xl p-3 text-sm">
                 {actionError}

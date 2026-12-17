@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import api from '@/utils/api';
 import { getCurrentUser } from '@/utils/roleUtils';
 import { formatCurrency, formatDate } from '@/lib/format';
-import { MetricCard } from '@/components/dashboard/MetricCard';
+import { KpiTile } from '@/components/ui/kpi-tile';
 import { StatusBreakdownCard } from '@/components/dashboard/StatusBreakdownCard';
 import { StatusPill } from '@/components/ui/status-pill';
 import { DashboardLoading, DashboardError } from '@/components/dashboard/QueryState';
@@ -48,7 +48,7 @@ export function LenderDashboard() {
   const overdue = p.inArrearsLoans + p.defaultedLoans;
 
   return (
-    <div className="p-8">
+    <div className="p-4 md:p-8">
       <header className="mb-6">
         <h1 className="text-[22px] font-medium">Welcome back, {currentUser?.firstName}</h1>
         <p className="text-sm text-muted-foreground mt-1">
@@ -56,19 +56,19 @@ export function LenderDashboard() {
         </p>
       </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
-        <MetricCard
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+        <KpiTile
           label="Active portfolio"
           value={formatCurrency(p.activeLoanAmount)}
           sub={`Total: ${formatCurrency(p.totalLoanAmount)}`}
         />
-        <MetricCard label="Active loans" value={p.activeLoans} sub="performing" tint="periwinkle" />
-        <MetricCard
+        <KpiTile label="Active loans" value={p.activeLoans} sub="performing" tone="info" />
+        <KpiTile
           label="Overdue"
           value={overdue}
           sub={`${p.inArrearsLoans} in arrears · ${p.defaultedLoans} defaulted`}
         />
-        <MetricCard
+        <KpiTile
           label="Pending applications"
           value={isDirectModel ? p.pendingLoans + pendingApplications.length : p.pendingLoans}
           sub={
@@ -76,7 +76,7 @@ export function LenderDashboard() {
               ? `${readyForDisbursement} ready to disburse · ${pendingApplications.length} from website`
               : `${readyForDisbursement} ready to disburse`
           }
-          tint="accent"
+          tone="accent"
         />
       </div>
 
@@ -132,13 +132,25 @@ export function LenderDashboard() {
       {recentApplications.length > 0 && (
         <div className="rounded-2xl bg-muted p-5">
           <h3 className="text-[15px] font-medium mb-4">Recent loan applications</h3>
-          <div className="overflow-x-auto">
-            <table className="min-w-full">
+          <ul className="space-y-2 md:hidden">
+            {recentApplications.map((loan) => (
+              <li key={loan.id} className="rounded-xl bg-background p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 truncate text-sm font-medium">{loan.applicantName}</span>
+                  <StatusPill status={loan.status} className="shrink-0 whitespace-nowrap" />
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span className="font-mono text-sm text-foreground">{formatCurrency(loan.amount)}</span>
+                  <span>{formatDate(loan.applicationDate)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block">
+            <table className="w-full">
               <thead>
                 <tr className="border-b border-border">
-                  <th className="text-left py-2 pr-3 text-xs font-medium text-muted-foreground">Loan #</th>
                   <th className="text-left py-2 pr-3 text-xs font-medium text-muted-foreground">Applicant</th>
-                  <th className="text-left py-2 pr-3 text-xs font-medium text-muted-foreground">Company</th>
                   <th className="text-right py-2 pr-3 text-xs font-medium text-muted-foreground">Amount</th>
                   <th className="text-left py-2 pr-3 text-xs font-medium text-muted-foreground">Status</th>
                   <th className="text-left py-2 text-xs font-medium text-muted-foreground">Date</th>
@@ -147,12 +159,16 @@ export function LenderDashboard() {
               <tbody>
                 {recentApplications.map((loan) => (
                   <tr key={loan.id} className="border-b border-border last:border-0">
-                    <td className="py-2 pr-3 text-sm font-mono">{loan.loanNumber}</td>
-                    <td className="py-2 pr-3 text-sm">{loan.applicantName}</td>
-                    <td className="py-2 pr-3 text-sm text-muted-foreground">{loan.companyName}</td>
-                    <td className="py-2 pr-3 text-sm font-mono text-right">{formatCurrency(loan.amount)}</td>
-                    <td className="py-2 pr-3"><StatusPill status={loan.status} /></td>
-                    <td className="py-2 text-sm text-muted-foreground">{formatDate(loan.applicationDate)}</td>
+                    <td className="py-2 pr-3 text-sm max-w-0 w-full">
+                      <div className="truncate">{loan.applicantName}</div>
+                      <div className="truncate text-xs text-muted-foreground">
+                        <span className="font-mono">{loan.loanNumber}</span>
+                        {loan.companyName ? ` · ${loan.companyName}` : ''}
+                      </div>
+                    </td>
+                    <td className="py-2 pr-3 text-sm font-mono text-right whitespace-nowrap">{formatCurrency(loan.amount)}</td>
+                    <td className="py-2 pr-3"><StatusPill status={loan.status} className="whitespace-nowrap" /></td>
+                    <td className="py-2 text-sm text-muted-foreground whitespace-nowrap">{formatDate(loan.applicationDate)}</td>
                   </tr>
                 ))}
               </tbody>

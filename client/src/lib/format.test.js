@@ -3,16 +3,16 @@ import { formatCurrency, formatDate, formatTerm } from './format';
 
 describe('formatCurrency', () => {
   it('formats a number with K prefix and thousands separators', () => {
-    expect(formatCurrency(1500)).toBe('K1,500');
+    expect(formatCurrency(1500)).toBe('K1,500.00');
   });
 
   it('defaults to 0 for null/undefined', () => {
-    expect(formatCurrency(null)).toBe('K0');
-    expect(formatCurrency(undefined)).toBe('K0');
+    expect(formatCurrency(null)).toBe('K0.00');
+    expect(formatCurrency(undefined)).toBe('K0.00');
   });
 
   it('caps at 2 decimal places', () => {
-    expect(formatCurrency(1500.5)).toBe('K1,500.5');
+    expect(formatCurrency(1500.5)).toBe('K1,500.50');
   });
 });
 

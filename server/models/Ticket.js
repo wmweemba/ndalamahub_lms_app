@@ -22,7 +22,7 @@ const ticketSchema = new mongoose.Schema({
   }]
 }, { timestamps: true });
 
-ticketSchema.pre('save', async function(next) {
+ticketSchema.pre('save', async function() {
   if (this.isNew && !this.ticketNumber) {
     const year = new Date().getFullYear();
     const counters = this.constructor.db.collection('counters');
@@ -36,7 +36,6 @@ ticketSchema.pre('save', async function(next) {
     const seq = (doc && doc.value ? doc.value.seq : doc?.seq);
     this.ticketNumber = `TK${year}${seq.toString().padStart(4, '0')}`;
   }
-  next();
 });
 
 module.exports = mongoose.model('Ticket', ticketSchema);

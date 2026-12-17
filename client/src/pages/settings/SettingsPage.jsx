@@ -1,11 +1,9 @@
-import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
 import { getCurrentUser } from '@/utils/roleUtils';
 import UserManagement from '@/components/settings/UserManagement';
 import CompanySettings from '@/components/settings/CompanySettings';
-import SystemSettings from '@/components/settings/SystemSettings';
+import PlatformOverview from '@/components/settings/PlatformOverview';
 import SubscriptionManagement from '@/components/settings/SubscriptionManagement';
 import LenderSubscriptionPanel from '@/components/billing/LenderSubscriptionPanel';
 import {
@@ -13,26 +11,19 @@ import {
   Building2,
   Settings as SettingsIcon,
   CreditCard,
-  Wallet
+  Wallet,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 
 export default function SettingsPage() {
-  const [searchParams] = useSearchParams();
-  // Deep link (?tab=subscription from banners and reminder emails). Only the
-  // lender_admin-only tab is honoured; anything else falls back to the default.
-  const [activeTab, setActiveTab] = useState(() =>
-    searchParams.get('tab') === 'subscription' && getCurrentUser()?.role === 'lender_admin'
-      ? 'subscription'
-      : ''
-  );
-  // Phase 25: getCurrentUser() reads the same in-memory cache the rest of
-  // the app does — this page only renders behind ProtectedRoute, which
-  // already guarantees it's hydrated, so no separate /auth/me fetch here.
+  const [searchParams, setSearchParams] = useSearchParams();
+  // getCurrentUser() reads the in-memory cache; this page only renders behind
+  // ProtectedRoute, which guarantees it is hydrated.
   const currentUser = getCurrentUser();
 
   const hasPermission = (requiredRole) => {
     if (!currentUser) return false;
-    
     const roleHierarchy = {
       'platform_admin': 6,
       'lender_admin': 5,
@@ -41,19 +32,10 @@ export default function SettingsPage() {
       'employer_hr': 2,
       'borrower': 1
     };
-    
     return roleHierarchy[currentUser.role] >= roleHierarchy[requiredRole];
   };
 
-  // Set the first available tab when user is loaded
-  useEffect(() => {
-    if (currentUser && !activeTab) {
-      const available = tabs.filter(isTabAvailable);
-      if (available.length > 0) {
-        setActiveTab(available[0].id);
-      }
-    }
-  }, [currentUser, activeTab]);
+  const isLenderAdmin = currentUser?.role === 'lender_admin';
 
   const tabs = [
     {
@@ -61,20 +43,24 @@ export default function SettingsPage() {
       label: 'User Management',
       icon: Users,
       description: 'Manage users, roles, and permissions',
-      requiredRole: 'employer_hr' // Changed from employer_admin to employer_hr
+      requiredRole: 'employer_hr'
     },
     {
       id: 'company',
-      label: 'Company Settings',
+      label: isLenderAdmin ? 'Company profile' : 'Company Settings',
       icon: Building2,
-      description: 'Configure company preferences and loan settings',
-      requiredRole: 'employer_admin'
+      description: isLenderAdmin
+        ? 'Your company details, plan and lending rules'
+        : 'Configure company preferences and loan settings',
+      requiredRole: 'employer_admin',
+      // platform_admin manages lenders on the Companies page.
+      hiddenForRoles: ['platform_admin']
     },
     {
       id: 'system',
-      label: 'System Settings',
+      label: 'Platform overview',
       icon: SettingsIcon,
-      description: 'System-wide configurations and preferences',
+      description: 'Platform-wide numbers and integration status',
       requiredRole: 'platform_admin'
     },
     {
@@ -94,23 +80,34 @@ export default function SettingsPage() {
     }
   ];
 
-  const isTabAvailable = (tab) =>
-    tab.exactRole ? currentUser?.role === tab.exactRole : hasPermission(tab.requiredRole);
+  const isTabAvailable = (tab) => {
+    if (tab.hiddenForRoles?.includes(currentUser?.role)) return false;
+    return tab.exactRole ? currentUser?.role === tab.exactRole : hasPermission(tab.requiredRole);
+  };
 
   const availableTabs = tabs.filter(isTabAvailable);
 
+  // ?tab= is the single source of truth (deep links and browser back work).
+  // Unknown or unavailable values count as "no section chosen".
+  const requested = searchParams.get('tab');
+  const chosen = availableTabs.find((t) => t.id === requested) || null;
+  // md+ always shows a section; phone shows the list when none is chosen.
+  const activeTab = chosen ? chosen.id : availableTabs[0]?.id || '';
+
+  const openTab = (id) => setSearchParams({ tab: id });
+  const backToList = () => setSearchParams({});
+
   const renderTabContent = () => {
     switch (activeTab) {
-      case 'users':
-        return <UserManagement />;
       case 'company':
         return <CompanySettings />;
       case 'system':
-        return <SystemSettings />;
+        return <PlatformOverview />;
       case 'billing':
         return <SubscriptionManagement />;
       case 'subscription':
         return <LenderSubscriptionPanel />;
+      case 'users':
       default:
         return <UserManagement />;
     }
@@ -128,114 +125,72 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="p-4 md:p-8 max-w-full">
-      <header className="mb-6 md:mb-8">
+    <div className="max-w-full">
+      <header className={`mb-6 md:mb-8 ${chosen ? 'hidden md:block' : ''}`}>
         <h1 className="text-[22px] font-medium text-foreground">Settings</h1>
         <p className="text-sm text-muted-foreground mt-2">Manage your application settings and preferences</p>
       </header>
 
-      {/* Mobile-First: Card Grid Layout */}
-      <div className="block lg:hidden">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {availableTabs.map((tab) => {
-            const Icon = tab.icon;
-
-            return (
-              <Card
-                key={tab.id}
-                className="p-4 cursor-pointer rounded-2xl"
-                onClick={() => setActiveTab(tab.id)}
-              >
-                <div className="flex items-start space-x-3">
-                  <div className="shrink-0">
-                    <div className="w-10 h-10 bg-status-info-bg rounded-lg flex items-center justify-center">
-                      <Icon className="w-5 h-5 text-status-info-fg" />
-                    </div>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h3 className="font-medium text-foreground text-sm">{tab.label}</h3>
-                    <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{tab.description}</p>
-                  </div>
-                  <div className="shrink-0">
-                    <svg className="w-4 h-4 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                    </svg>
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-
-        {/* Mobile Tab Content */}
-        {activeTab && (
-          <div className="mt-6">
-            <div className="flex items-center mb-4">
-              <button
-                onClick={() => setActiveTab('')}
-                className="flex items-center text-foreground hover:text-muted-foreground text-sm font-medium"
-              >
-                <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                </svg>
-                Back to settings
-              </button>
-            </div>
-
-            <div className="bg-card rounded-2xl">
-              {renderTabContent()}
-            </div>
+      {availableTabs.length === 0 ? (
+        <Card className="p-8 text-center rounded-2xl">
+          <div className="text-muted-foreground">
+            <SettingsIcon className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
+            <h3 className="text-base font-medium text-foreground mb-2">No settings available</h3>
+            <p className="text-sm">You don't have permission to access any settings sections.</p>
           </div>
-        )}
-      </div>
-
-      {/* Desktop: Traditional Sidebar Layout */}
-      <div className="hidden lg:flex gap-6 max-w-full">
-        {/* Sidebar Navigation */}
-        <div className="w-64 shrink-0">
-          <Card className="p-4 rounded-2xl">
-            <nav className="space-y-1">
-              {availableTabs.map((tab) => {
-                const Icon = tab.icon;
-                const isActive = activeTab === tab.id;
-
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`w-full flex items-start px-3 py-3 rounded-[10px] text-left transition-colors ${
-                      isActive
-                        ? 'bg-nh-sage text-foreground font-medium'
-                        : 'text-muted-foreground hover:bg-nh-sage/40'
-                    }`}
-                  >
-                    <Icon className="w-5 h-5 mr-3 mt-0.5 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium text-foreground">{tab.label}</div>
-                      <div className="text-xs text-muted-foreground mt-1 line-clamp-2">{tab.description}</div>
-                    </div>
-                  </button>
-                );
-              })}
-            </nav>
-          </Card>
-        </div>
-
-        {/* Main Content */}
-        <div className="flex-1 min-w-0">
-          {availableTabs.length === 0 ? (
-            <Card className="p-8 text-center rounded-2xl">
-              <div className="text-muted-foreground">
-                <SettingsIcon className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
-                <h3 className="text-base font-medium text-foreground mb-2">No settings available</h3>
-                <p className="text-sm">You don't have permission to access any settings sections.</p>
-              </div>
+        </Card>
+      ) : (
+        <div className="flex flex-col md:flex-row gap-6 max-w-full">
+          {/* Section list: full width on phone, w-56 rail from md. Hidden on phone once a section is open. */}
+          <div className={`w-full md:w-56 md:shrink-0 ${chosen ? 'hidden md:block' : ''}`}>
+            <Card className="p-2 md:p-3 rounded-2xl">
+              <nav className="space-y-1" aria-label="Settings sections">
+                {availableTabs.map((tab) => {
+                  const Icon = tab.icon;
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => openTab(tab.id)}
+                      aria-current={isActive ? 'page' : undefined}
+                      className={`w-full flex items-start px-3 py-3 rounded-[10px] text-left transition-colors ${
+                        isActive
+                          ? 'md:bg-nh-sage text-foreground font-medium'
+                          : 'text-muted-foreground hover:bg-nh-sage/40'
+                      }`}
+                    >
+                      <Icon className="w-5 h-5 mr-3 mt-0.5 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-medium text-foreground">{tab.label}</div>
+                        <div className="hidden xl:block text-xs text-muted-foreground mt-1 line-clamp-2">
+                          {tab.description}
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 mt-1 shrink-0 text-muted-foreground md:hidden" />
+                    </button>
+                  );
+                })}
+              </nav>
             </Card>
-          ) : (
-            renderTabContent()
-          )}
+          </div>
+
+          {/* Content: on phone only when a section is chosen */}
+          <div className={`@container min-w-0 flex-1 ${chosen ? '' : 'hidden md:block'}`}>
+            {chosen && (
+              <button
+                type="button"
+                onClick={backToList}
+                className="md:hidden flex items-center mb-4 text-sm font-medium text-foreground hover:text-muted-foreground"
+              >
+                <ChevronLeft className="w-4 h-4 mr-1" />
+                Settings
+              </button>
+            )}
+            {renderTabContent()}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

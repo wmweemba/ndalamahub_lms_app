@@ -105,7 +105,19 @@ async function companyLenderId(companyId) {
   return company.lenderCompany || null;
 }
 
+/**
+ * May this user edit the enforced lending rules (settings.*) of this company?
+ * Lender companies only: platform_admin on any, lender_admin on their own.
+ * Fails closed on missing refs.
+ */
+function canEditLenderSettings(user, company) {
+  if (!user || !company || company.type !== 'lender') return false;
+  if (isPlatformAdmin(user)) return true;
+  return user.role === 'lender_admin' && idsEqual(user.company, company._id);
+}
+
 module.exports = {
+  canEditLenderSettings,
   isPlatformAdmin, isLenderSide, isEmployerSide, idsEqual,
   clientCompanyIds, loanScopeFilter, mergeFilters,
   canReadLoan, canWriteRepayment,

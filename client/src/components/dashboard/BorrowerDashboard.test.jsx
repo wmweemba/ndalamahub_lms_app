@@ -60,7 +60,7 @@ describe('BorrowerDashboard', () => {
     render(ui);
 
     await waitFor(() => expect(screen.getByText(/Next payment · due/)).toBeInTheDocument());
-    const amount = screen.getByText('K850');
+    const amount = screen.getByText('K850.00');
     expect(amount.className).toMatch(/font-mono/);
     expect(screen.getByText('LN20260007')).toBeInTheDocument();
   });

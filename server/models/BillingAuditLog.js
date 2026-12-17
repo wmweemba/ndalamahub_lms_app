@@ -38,9 +38,12 @@ const billingAuditLogSchema = new mongoose.Schema(
 );
 
 billingAuditLogSchema.index({ lenderCompany: 1, createdAt: -1 });
+// Platform-wide "latest activity" (GET /api/system/overview) sorts across all lenders.
+billingAuditLogSchema.index({ createdAt: -1 });
 
-const reject = function (next) {
-  next(new Error('BillingAuditLog is append-only: updates and deletes are not allowed'));
+// Mongoose 9: pre hooks get no `next`; throwing aborts the operation.
+const reject = function () {
+  throw new Error('BillingAuditLog is append-only: updates and deletes are not allowed');
 };
 ['updateOne', 'findOneAndUpdate', 'updateMany', 'deleteOne', 'deleteMany', 'findOneAndDelete', 'findOneAndReplace', 'replaceOne']
   .forEach((op) => billingAuditLogSchema.pre(op, { document: false, query: true }, reject));
@@ -48,9 +51,8 @@ const reject = function (next) {
 billingAuditLogSchema.pre('updateOne', { document: true, query: false }, reject);
 billingAuditLogSchema.pre('deleteOne', { document: true, query: false }, reject);
 // Block re-saving an existing row (doc.field = x; doc.save())
-billingAuditLogSchema.pre('save', function (next) {
-  if (!this.isNew) return next(new Error('BillingAuditLog is append-only: updates and deletes are not allowed'));
-  next();
+billingAuditLogSchema.pre('save', function () {
+  if (!this.isNew) throw new Error('BillingAuditLog is append-only: updates and deletes are not allowed');
 });
 
 module.exports = mongoose.model('BillingAuditLog', billingAuditLogSchema);

@@ -8,3 +8,13 @@ process.env.NODE_ENV = 'test';
 // macOS 14+ (dyld symbol missing on Ventura/13.x); 7.0.14 runs fine here and
 // is already cached locally.
 process.env.MONGOMS_VERSION = process.env.MONGOMS_VERSION || '7.0.14';
+
+// MongoDB driver 7 loads Node's `os` module through a dynamic import(), which
+// Jest's CommonJS sandbox can't do without --experimental-vm-modules: the
+// handshake metadata comes out empty and mongod rejects the connection
+// ("Missing required sub-document 'driver'"). Plain Node (production) is fine.
+// Hand the driver `os` directly for every test connection.
+const mongoose = require('mongoose');
+const originalConnect = mongoose.connect.bind(mongoose);
+mongoose.connect = (uri, options = {}) =>
+  originalConnect(uri, { runtimeAdapters: { os: require('os') }, ...options });

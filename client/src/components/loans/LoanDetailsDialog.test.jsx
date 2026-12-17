@@ -149,4 +149,45 @@ describe('LoanDetailsDialog', () => {
       expect(screen.getByText('Toyota Hilux')).toBeInTheDocument();
     });
   });
+
+  describe('schedule copy', () => {
+    const singleLoan = {
+      ...pendingLoan,
+      status: 'active',
+      monthlyPayment: 6250,
+      repaymentFrequency: 'monthly',
+      repaymentSchedule: [{ installmentNumber: 1, dueDate: '2026-08-01', amount: 6250, status: 'pending' }],
+    };
+
+    it('labels a single-installment loan "Payment due" with singular count', () => {
+      seedUser({ _id: 'u3', username: 'lenderadmin', role: 'lender_admin', firstName: 'Lena', company: 'lender-1' });
+      render(<LoanDetailsDialog loan={singleLoan} open={true} onClose={vi.fn()} onUpdate={vi.fn()} />);
+
+      expect(screen.getByText('Payment due')).toBeInTheDocument();
+      expect(screen.queryByText('Monthly payment')).not.toBeInTheDocument();
+      expect(screen.getByText(/\(1 installment\)/)).toBeInTheDocument();
+    });
+
+    it('labels a multi-installment monthly loan "Monthly payment" with plural count', () => {
+      seedUser({ _id: 'u3', username: 'lenderadmin', role: 'lender_admin', firstName: 'Lena', company: 'lender-1' });
+      const loan = {
+        ...singleLoan,
+        repaymentSchedule: [
+          { installmentNumber: 1, dueDate: '2026-08-01', amount: 3125, status: 'pending' },
+          { installmentNumber: 2, dueDate: '2026-09-01', amount: 3125, status: 'pending' },
+        ],
+      };
+      render(<LoanDetailsDialog loan={loan} open={true} onClose={vi.fn()} onUpdate={vi.fn()} />);
+
+      expect(screen.getByText('Monthly payment')).toBeInTheDocument();
+      expect(screen.getByText(/\(2 installments\)/)).toBeInTheDocument();
+    });
+
+    it('falls back to "Installment amount" when frequency is unknown', () => {
+      seedUser({ _id: 'u3', username: 'lenderadmin', role: 'lender_admin', firstName: 'Lena', company: 'lender-1' });
+      render(<LoanDetailsDialog loan={pendingLoan} open={true} onClose={vi.fn()} onUpdate={vi.fn()} />);
+
+      expect(screen.getByText('Installment amount')).toBeInTheDocument();
+    });
+  });
 });

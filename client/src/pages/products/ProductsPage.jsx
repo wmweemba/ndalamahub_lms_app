@@ -179,14 +179,16 @@ export function ProductsPage() {
                     <div className="flex gap-1 shrink-0">
                       <button
                         onClick={() => handleEdit(product)}
-                        className="p-1 hover:bg-muted rounded-md"
+                        className="inline-flex size-10 items-center justify-center hover:bg-muted rounded-md"
+                        aria-label="Edit product"
                         title="Edit product"
                       >
                         <Pencil className="h-4 w-4 text-muted-foreground" />
                       </button>
                       <button
                         onClick={() => handleDelete(product._id)}
-                        className="p-1 hover:bg-status-danger-bg rounded-md"
+                        className="inline-flex size-10 items-center justify-center hover:bg-status-danger-bg rounded-md"
+                        aria-label="Delete product"
                         title="Delete product"
                       >
                         <Trash2 className="h-4 w-4 text-status-danger-fg" />

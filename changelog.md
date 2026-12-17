@@ -1,3 +1,71 @@
+# 2026-12-17 (release gate on `build/ui-cleanup`: dependency patches, Mongoose 9, docs)
+
+- **Why**: the `/release` gate (sec --full, pa --full) found no P0 and nothing this branch introduced. Every finding was already on `main`. William chose to fix all of them before pushing. Production `MONGODB_URI` uses `mongodb://` (not SRV), so the critical driver SRV advisory was not exploitable in production. Dev on Atlas does use SRV.
+- **Server**:
+  - Mongoose 8.24 → **9.13.6** on MongoDB driver **7.9.1**. This patches GHSA-qmhq-mh7j-xr7c (SRV redirect), GHSA-77w5-j825-v4qm (timeout reply leak) and the OIDC advisory. Mongoose 8 cannot use driver 7: even the simplest test hung.
+  - The pnpm overrides pin `mongodb ~7.9.0`. They also add `unzipper >=0.12.5` (zip slip) and `archiver-utils>glob` 14.x for exceljs. Several Jest-internal `glob`/`minimatch` paths and `nodemon>minimatch` are pinned within safe majors.
+  - Mongoose 9 migration:
+    - The five model pre hooks (User, Ticket, Loan, LoanProduct, BillingAuditLog) no longer take `next`. They throw or return instead. The BillingAuditLog append-only guard still rejects every update, delete and re-save, and its tests pass.
+    - `new: true` became `returnDocument: 'after'` (11 sites).
+    - No other Mongoose 9 breaking pattern is used.
+  - `express-rate-limit` uses the named `rateLimit` export, because the default export now warns.
+  - New `BillingAuditLog` index `{ createdAt: -1 }` for the platform overview's cross-lender "latest activity".
+- **Tests**:
+  - Driver 7 loads `os` through a dynamic `import()`, which Jest's CommonJS sandbox can't run. The handshake metadata came out empty, and mongod rejected every connection ("Missing required sub-document 'driver'").
+  - `tests/helpers/jest.env.js` now wraps `mongoose.connect` to pass `runtimeAdapters: { os }`. This is test-only, since plain Node is unaffected.
+  - The existing `MONGOMS_VERSION=7.0.14` pin stays, because mongod 8.2.x needs macOS 14+.
+- **Client**: in-range refresh. vite 7.3.8 (dev-server RCE advisory), react-router-dom 7.18.8, zod 4.6.7, axios 1.22 (follow-redirects 1.16.3), React 19.3, plus Radix, TanStack Query, eslint and vitest minors. Root: concurrently 9.2.5 (shell-quote).
+- **Docs**: README.md and server/README-BACKEND.md now describe server-side sessions, not JWT, and the Resend/Telegram env vars, not SMTP. They also use the six current role names, and their route tables match the real routes. `docs/perf-baseline-2026-12-17.md` is the first performance baseline.
+- **Verified**:
+  - `pnpm audit`, all packages including dev, finds 0 vulnerabilities in root, client and server.
+  - Server 619/619 with `--runInBand`. One earlier full run timed out in `loan.rollover.test.js` under load. That file passed alone twice, and the full rerun was green.
+  - Client: lint 0 errors (2 old warnings), build OK, 156/156.
+  - Frozen-lockfile installs pass in all three packages.
+  - A real boot against dev Atlas (`mongodb+srv`) connects. Login, session, `/auth/me` (no subscription block), loans and logout all work.
+- **Bundle**: the entry bundle went from 130.2 to 143.7 kB gzip, from the minor dependency refresh. It's still under the 200 kB budget.
+- **Found on dev after deploy**:
+  - The Platform overview counted a lender with no stored `subscription.status` in no bucket. Dev's QuickCash showed "2 lenders: 1 active, 0 trialing", while Billing showed it as Trialing.
+  - Fixed: the aggregate, the attention query and the attention row now default a missing status to `trialing`, the same as `middleware/subscription.js`. New test in `system-overview.test.js`.
+  - Server 620/620.
+- **Also found on dev (lender_admin)**: Companies showed a Delete button on the lender's own company, which the server refuses (403). It is now hidden there. Company type stays editable only for platform_admin, since the server ignores it for everyone else. Client 156/156, lint 0 errors.
+- **Lesson**: a major ORM upgrade can hide behind "override the driver". Mongoose pins its driver, so a driver override past that pin silently breaks every connection. Check the ORM's own dependency range before overriding.
+
+# 2026-12-17 (UI cleanup build: desktop tables, Settings rebuild, phone and tablet layout; branch `build/ui-cleanup`, not merged)
+
+- **Scope**: branch `build/ui-cleanup`, cut from `main` at ce88046, built to `docs/build/ui-cleanup/plan.md` (D1-D6). It covers William's desktop list from 2026-12-16 (5 issues, platform_admin) and the 375/768px audit (11 findings). Two small server changes, S1 and S2, were approved at Checkpoint A. Not merged, not pushed and not deployed.
+- **Units**: L1 layout, T1 loans list, SH settings shell, U1 user management, S1 lending-rules route, C1 company profile, S2 platform overview endpoint, P1 platform overview tab, B1 billing, D1 KPI tiles, LD loan details dialog, SW sweep. Then fix-ups A and B from review and the browser checks.
+- **Server**:
+  - `PUT /api/companies/:id/settings` saves `maxLoanAmount` (> 0) and `allowMultipleLoans` only. It is allowed for platform_admin on any lender, and for lender_admin on their own lender only, through `canEditLenderSettings` in `tenantScope.js`.
+  - `GET /api/system/overview` (platform_admin) returns lender counts, attention list, MRR (cancelled and the platform owner excluded), payments this month (Lusaka month), user and loan totals, health and integration booleans, and the last 10 billing audit rows.
+  - The placeholder `GET/PUT /api/system/settings` and `POST /api/system/backup` routes are removed.
+- **Client**:
+  - Settings is a list-then-detail screen on phones, and its lists switch layout on the Settings content width (Tailwind `@container`, `@2xl`), not the window width. Company Settings is now "Company profile" for lender_admin and is hidden for platform_admin. System Settings is replaced by the read-only "Platform overview".
+  - Users and Billing:
+    - Users are a list with a detail panel, a "⋯" menu, Activate/Deactivate, and a platform_admin company filter. Delete handles the server's "deactivated instead" answer.
+    - Billing has a summary strip, one Manage menu per lender, nowrap status labels, and the platform owner pinned last.
+  - Loans and loan details: the loans table fits at 1280px. The loan details dialog is full screen on phones with sticky actions.
+  - App-wide: money always shows 2 decimals, there is one shared KPI tile, and the sidebar becomes an icon rail on tablets.
+- **Gates**: client lint, build and 156 tests green; server 619/619 green with `--runInBand`; token grep empty.
+- **Browser checks on the dev DB** (platform_admin, DirectLend admin and borrower; 375, 768, 1024 and 1280px):
+  - No horizontal page overflow and no second scrollbar.
+  - A saved lending rule persisted, and was reset to 50,000 afterwards.
+  - Manage menu dialogs close cleanly with no stuck `pointer-events`.
+  - The borrower sees K1,562.50.
+- **Dev DB**: the dev `superadmin` (platform_admin) password was reset to a generated test value for these checks, because the seed password no longer worked.
+- **Not done, follow-ups**:
+  - Outstanding principal is not on the overview, because Loan has no stored principal-balance field.
+  - Attention rows link to Billing, which is not filtered to that lender.
+  - The phone loan card shows the term, not the due date, because the list has no due date.
+- **Security fix (pre-existing, found in review, fixed on this branch)**: the lender_admin branch of `PUT /api/companies/:id` used a deny-list over the whole body, so a lender_admin could write their own company's `name`, `isActive`, `registrationNumber` and `settings.*`, bypassing S1's validation.
+  - It is now an allow-list (`server/utils/companyUpdateAllowlist.js`), written as an explicit `$set` of leaf paths with type checks.
+  - Own lender company: `description`, `contactInfo`, `address`, `logo`.
+  - Linked employer client: those fields plus `name`, `registrationNumber`, `taxNumber`, `isActive`.
+  - Operator keys, dotted keys and unknown fields are ignored. A body with no allowed field returns 400; two older pinned tests now expect 400, and their "nothing changed" assertions are kept.
+  - The Edit company dialog disables the platform-managed fields when a lender_admin edits their own lender.
+  - Server 617/617 green at that commit.
+- **Security fix (pre-existing, fixed on this branch)**: `GET /auth/me` populated the full company for every role, including `subscription.notes` (platform_admin only) and the billing config. It now populates the company without `subscription`. `GET /api/subscriptions/status` stays the role-filtered source, and no client code read subscription from `/auth/me`. New `authMe.test.js`.
+- **Lesson**: inside a sidebar and section-list layout, viewport breakpoints (`md:`) are the wrong signal for switching a table to cards. At 768px the Settings content area is only about 400px wide. Container queries fix it. jsdom can't catch this, so it was only found in the browser.
+
 # 2026-12-10 (merged to `main` and deployed; production DB user and container hardened)
 
 - **Lipila build merged** to `main` as 005ff5a and deployed by Coolify (server and client). `LIPILA_ENABLED=false` in production, so online payment stays off. Next: Manifi Billing setup (K300, monthly, online off), then William's production test at **K1** (was K10; runbook §4A, `.claude/rules/billing.md` and CLAUDE.md updated).

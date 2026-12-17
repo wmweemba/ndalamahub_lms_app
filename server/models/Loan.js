@@ -574,7 +574,7 @@ const loanSchema = new mongoose.Schema({
 });
 
 // Generate loan number before saving
-loanSchema.pre('save', async function(next) {
+loanSchema.pre('save', async function() {
   if (this.isNew && !this.loanNumber) {
     const year = new Date().getFullYear();
     const counters = this.constructor.db.collection('counters');
@@ -599,8 +599,6 @@ loanSchema.pre('save', async function(next) {
     this.updatePaymentTracking();
     this.checkArrearsStatus();
   }
-  
-  next();
 });
 
 // Virtual fields for easy access to fee calculations

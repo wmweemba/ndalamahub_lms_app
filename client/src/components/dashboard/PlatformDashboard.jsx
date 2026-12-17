@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import api from '@/utils/api';
 import { formatCurrency } from '@/lib/format';
-import { MetricCard } from '@/components/dashboard/MetricCard';
+import { KpiTile } from '@/components/ui/kpi-tile';
 import { DashboardLoading, DashboardError } from '@/components/dashboard/QueryState';
 
 export function PlatformDashboard() {
@@ -23,14 +23,14 @@ export function PlatformDashboard() {
         <p className="text-sm text-muted-foreground mt-1">Platform-wide overview</p>
       </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        <MetricCard
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <KpiTile
           label="Active companies"
           value={data.activeCompanies}
           sub={`${data.activeCorporates} employer clients`}
         />
-        <MetricCard label="Active loans" value={data.activeLoans} sub={formatCurrency(data.totalLoanAmount)} tint="periwinkle" />
-        <MetricCard label="Active users" value={data.activeUsers} sub="Across all companies" />
+        <KpiTile label="Active loans" value={data.activeLoans} sub={formatCurrency(data.totalLoanAmount)} />
+        <KpiTile label="Active users" value={data.activeUsers} sub="Across all companies" />
       </div>
     </div>
   );

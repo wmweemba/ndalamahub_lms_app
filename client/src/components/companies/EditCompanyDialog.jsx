@@ -19,6 +19,13 @@ const SELECT_CLASSES =
 export function EditCompanyDialog({ company, open, onClose, onSuccess }) {
     const currentUser = getCurrentUser();
     const isPlatformAdmin = currentUser?.role === ROLES.PLATFORM_ADMIN;
+    const isOwnLender =
+        currentUser?.role === ROLES.LENDER_ADMIN &&
+        company?.type === 'lender' &&
+        String(currentUser?.company?._id || currentUser?.company) === String(company?._id);
+    const lockedNote = isOwnLender ? (
+        <p className="text-sm text-muted-foreground mt-1">Set by NdalamaHub. Contact support to change this.</p>
+    ) : null;
     const [formData, setFormData] = useState({
         name: '',
         type: 'corporate',
@@ -154,8 +161,10 @@ export function EditCompanyDialog({ company, open, onClose, onSuccess }) {
                                         onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                                         placeholder="Enter company name"
                                         required
+                                        disabled={isOwnLender}
                                         className="mt-1"
                                     />
+                                    {lockedNote}
                                 </div>
                                 <div>
                                     <Label htmlFor="type">Company type *</Label>
@@ -164,6 +173,7 @@ export function EditCompanyDialog({ company, open, onClose, onSuccess }) {
                                         value={formData.type}
                                         onChange={(e) => handleTypeChange(e.target.value)}
                                         className={`${SELECT_CLASSES} mt-1`}
+                                        disabled={!isPlatformAdmin}
                                         required
                                     >
                                         <option value="corporate">Employer client</option>
@@ -227,10 +237,12 @@ export function EditCompanyDialog({ company, open, onClose, onSuccess }) {
                                         onChange={(e) => setFormData({ ...formData, isActive: e.target.value === 'active' })}
                                         className={`${SELECT_CLASSES} mt-1`}
                                         required
+                                        disabled={isOwnLender}
                                     >
                                         <option value="active">Active</option>
                                         <option value="inactive">Inactive</option>
                                     </select>
+                                    {lockedNote}
                                 </div>
                             </div>
                         </CardContent>
@@ -250,8 +262,10 @@ export function EditCompanyDialog({ company, open, onClose, onSuccess }) {
                                         onChange={(e) => setFormData({ ...formData, registrationNumber: e.target.value })}
                                         placeholder="Enter registration number"
                                         required
+                                        disabled={isOwnLender}
                                         className="mt-1"
                                     />
+                                    {lockedNote}
                                 </div>
                                 <div>
                                     <Label htmlFor="taxNumber">Tax number</Label>
@@ -261,8 +275,10 @@ export function EditCompanyDialog({ company, open, onClose, onSuccess }) {
                                         value={formData.taxNumber}
                                         onChange={(e) => setFormData({ ...formData, taxNumber: e.target.value })}
                                         placeholder="Enter tax number"
+                                        disabled={isOwnLender}
                                         className="mt-1"
                                     />
+                                    {lockedNote}
                                 </div>
                             </div>
                         </CardContent>

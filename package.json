@@ -14,9 +14,9 @@
   "license": "ISC",
   "packageManager": "pnpm@10.12.1",
   "devDependencies": {
-    "concurrently": "^9.2.0"
+    "concurrently": "^9.2.5"
   },
   "dependencies": {
-    "chart.js": "^4.5.1"
+    "chart.js": "^4.6.3"
   }
 }

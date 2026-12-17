@@ -77,10 +77,15 @@ beforeEach(() => {
   mockGets();
 });
 
-async function openRecordDialog(user) {
-  await screen.findByText('Manifi Investments');
-  await user.click(screen.getByRole('button', { name: /Record payment/i }));
+async function openAction(user, action, lenderName = 'Manifi Investments') {
+  await screen.findByText(lenderName);
+  await user.click(screen.getByRole('button', { name: `Manage ${lenderName}` }));
+  await user.click(await screen.findByRole('menuitem', { name: action }));
   return screen.findByRole('dialog');
+}
+
+async function openRecordDialog(user) {
+  return openAction(user, /Record payment/i);
 }
 
 describe('SubscriptionManagement billing table', () => {
@@ -89,6 +94,53 @@ describe('SubscriptionManagement billing table', () => {
     await screen.findByText('Manifi Investments');
     expect(screen.getByText('15 Jan 2099')).toBeInTheDocument();
     expect(screen.queryByText('5 Mar 2020')).not.toBeInTheDocument();
+  });
+});
+
+describe('Summary strip, status label and ordering', () => {
+  const mk = (id, name, status, billing) => ({
+    _id: id,
+    name,
+    subscription: { status, currentPeriodEnd: '2099-01-15T00:00:00.000Z', billing },
+  });
+
+  it('normalises MRR to monthly and excludes the platform owner', async () => {
+    seedUser({ _id: 'u1', username: 'nexus', role: 'platform_admin', company: 'n' });
+    mockGets({
+      lenders: [
+        mk('a', 'Alpha', 'active', { amount: 900, interval: 'quarterly' }),
+        mk('b', 'Bravo', 'active', { amount: 1200, interval: 'annual' }),
+        mk('n', 'Nexus', 'active', { amount: 5000, interval: 'monthly' }),
+      ],
+    });
+    renderPage();
+    await screen.findByText('Alpha');
+    // 900/3 + 1200/12 = 400; Nexus excluded
+    expect(screen.getByText('K400.00')).toBeInTheDocument();
+  });
+
+  it('pins the platform owner last with a label, needs-attention first', async () => {
+    seedUser({ _id: 'u1', username: 'nexus', role: 'platform_admin', company: 'n' });
+    mockGets({
+      lenders: [mk('n', 'Nexus', 'past_due'), mk('a', 'Alpha', 'active'), mk('b', 'Bravo', 'past_due')],
+    });
+    renderPage();
+    await screen.findByText('Alpha');
+    const rows = screen
+      .getAllByRole('row')
+      .map((r) => r.textContent)
+      .filter((t) => /Alpha|Bravo|Nexus/.test(t));
+    expect(rows[0]).toMatch(/Bravo/);
+    expect(rows[1]).toMatch(/Alpha/);
+    expect(rows[2]).toMatch(/Nexus/);
+    expect(screen.getByText('Platform owner')).toBeInTheDocument();
+  });
+
+  it('renders the Past due label in one element', async () => {
+    mockGets({ lenders: [mk('b', 'Bravo', 'past_due')] });
+    renderPage();
+    await screen.findByText('Bravo');
+    expect(screen.getAllByText('Past due').length).toBeGreaterThan(0);
   });
 });
 
@@ -108,7 +160,7 @@ describe('Fee column and Billing setup', () => {
     mockGets({ lenders: [lender, withFee] });
     renderPage();
     await screen.findByText('Test Lender Two');
-    expect(screen.getByText('K300 / month')).toBeInTheDocument();
+    expect(screen.getByText('K300.00 / month')).toBeInTheDocument();
     expect(screen.getByText('Not set')).toBeInTheDocument();
   });
 
@@ -116,9 +168,7 @@ describe('Fee column and Billing setup', () => {
     putMock.mockResolvedValue({ data: { success: true, data: {} } });
     const user = userEvent.setup();
     renderPage();
-    await screen.findByText('Manifi Investments');
-    await user.click(screen.getByRole('button', { name: /Billing setup/i }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await openAction(user, /Billing setup/i);
     const toggle = within(dialog).getByRole('switch');
     expect(toggle).toBeDisabled();
 
@@ -188,9 +238,7 @@ describe('Record payment dialog', () => {
 
 describe('View history dialog', () => {
   async function openHistory(user) {
-    await screen.findByText('Manifi Investments');
-    await user.click(screen.getByRole('button', { name: /View history/i }));
-    return screen.findByRole('dialog');
+    return openAction(user, /View history/i);
   }
 
   it('renders the Payments rows', async () => {
@@ -199,7 +247,7 @@ describe('View history dialog', () => {
     const dialog = await openHistory(user);
 
     expect(await within(dialog).findByText('MM-REF-77')).toBeInTheDocument();
-    expect(within(dialog).getByText('K1,500')).toBeInTheDocument();
+    expect(within(dialog).getByText('K1,500.00')).toBeInTheDocument();
     expect(within(dialog).getByText('Mobile money')).toBeInTheDocument();
     expect(within(dialog).getByText('Nexus Admin')).toBeInTheDocument();
     expect(getMock).not.toHaveBeenCalledWith('/subscriptions/lender-1/audit');

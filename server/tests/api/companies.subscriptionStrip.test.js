@@ -28,7 +28,8 @@ describe('PUT /api/companies/:id cannot touch billing state for lender_admin', (
     expect(res1.status).toBe(200);
     const res2 = await request(app).put(`/api/companies/${fx.lenderA._id}`).set(await authHeader(fx.lenderAdminA))
       .send({ 'subscription.status': 'active', 'subscription.currentPeriodEnd': farFuture });
-    expect(res2.status).toBe(200);
+    // lender_admin updates are allow-listed: a body with no allowed field is rejected outright.
+    expect(res2.status).toBe(400);
 
     const after = await Company.findById(fx.lenderA._id);
     expect(after.description).toBe('still editable');

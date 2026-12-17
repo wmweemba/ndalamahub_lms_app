@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const cors = require('cors');
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const Company = require('../models/Company');
 const CustomerApplication = require('../models/CustomerApplication');
 const { computeEffectiveStatus } = require('../middleware/subscription');

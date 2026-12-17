@@ -361,32 +361,30 @@ loanProductSchema.index({ category: 1, isActive: 1 });
 loanProductSchema.index({ name: 'text', description: 'text' });
 
 // Validation: Ensure min <= default <= max for interest rates
-loanProductSchema.pre('validate', function(next) {
+loanProductSchema.pre('validate', function() {
   if (this.interestRate) {
     if (this.interestRate.min > this.interestRate.default) {
-      return next(new Error('Default interest rate cannot be less than minimum'));
+      throw new Error('Default interest rate cannot be less than minimum');
     }
     if (this.interestRate.default > this.interestRate.max) {
-      return next(new Error('Default interest rate cannot exceed maximum'));
+      throw new Error('Default interest rate cannot exceed maximum');
     }
   }
   
   if (this.term) {
     if (this.term.min > this.term.default) {
-      return next(new Error('Default term cannot be less than minimum'));
+      throw new Error('Default term cannot be less than minimum');
     }
     if (this.term.default > this.term.max) {
-      return next(new Error('Default term cannot exceed maximum'));
+      throw new Error('Default term cannot exceed maximum');
     }
   }
   
   if (this.amount) {
     if (this.amount.min > this.amount.max) {
-      return next(new Error('Maximum loan amount cannot be less than minimum'));
+      throw new Error('Maximum loan amount cannot be less than minimum');
     }
   }
-  
-  next();
 });
 
 // Virtual: Calculate effective interest rate range

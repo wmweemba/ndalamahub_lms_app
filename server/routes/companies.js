@@ -139,7 +139,7 @@ router.put('/:id/settings', requireAuth, authorize('lender_admin', 'platform_adm
             return res.status(400).json({ success: false, message: 'Provide maxLoanAmount and/or allowMultipleLoans' });
         }
 
-        const updated = await Company.findByIdAndUpdate(company._id, { $set }, { new: true }).select('settings');
+        const updated = await Company.findByIdAndUpdate(company._id, { $set }, { returnDocument: 'after' }).select('settings');
         res.json({ success: true, data: { settings: updated.settings } });
     } catch (error) {
         console.error('Update lender settings error:', error);
@@ -177,7 +177,7 @@ router.put('/:id', requireAuth, async (req, res) => {
             const updatedCompany = await Company.findByIdAndUpdate(
                 companyId,
                 body,
-                { new: true, runValidators: true }
+                { returnDocument: 'after', runValidators: true }
             );
             res.json(updatedCompany);
         }
@@ -208,7 +208,7 @@ router.put('/:id', requireAuth, async (req, res) => {
             const updatedCompany = await Company.findByIdAndUpdate(
                 companyId,
                 { $set: built.$set },
-                { new: true, runValidators: true }
+                { returnDocument: 'after', runValidators: true }
             );
             res.json(updatedCompany);
         }
@@ -230,7 +230,7 @@ router.put('/:id', requireAuth, async (req, res) => {
             const updatedCompany = await Company.findByIdAndUpdate(
                 companyId,
                 updateData,
-                { new: true, runValidators: true }
+                { returnDocument: 'after', runValidators: true }
             );
             res.json(updatedCompany);
         }

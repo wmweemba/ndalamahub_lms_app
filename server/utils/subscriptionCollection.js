@@ -89,7 +89,7 @@ async function resolveAttempt(attemptId, { status, amount, externalId, identifie
           completedAt: now
         }
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!updated) return { outcome: 'ignored', attempt: await loadAttempt(attemptId) };
     return { outcome: 'failed', attempt: updated };
@@ -112,7 +112,7 @@ async function resolveAttempt(attemptId, { status, amount, externalId, identifie
           amountMismatch: mismatch
         }
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
     attempt = updated || await loadAttempt(attemptId);
   }
@@ -210,7 +210,7 @@ async function applySuccessfulAttempt(attemptId) {
             periodEnd: ext.periodEnd
           }
         },
-        { new: true }
+        { returnDocument: 'after' }
       );
       result = await extendCompany();
       if (result.matchedCount === 0) throw new Error('LIPILA_APPLY_CONFLICT');
@@ -221,7 +221,7 @@ async function applySuccessfulAttempt(attemptId) {
   const applied = await LipilaCollectionAttempt.findOneAndUpdate(
     { _id: attempt._id, appliedAt: null },
     { $set: { appliedAt: now, ledgerPaymentId: row._id, periodEndAfter: row.periodEnd } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!applied) return { outcome: 'already_applied', attempt: await loadAttempt(attemptId) };
 

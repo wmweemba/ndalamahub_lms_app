@@ -84,15 +84,23 @@ export default function UserManagement() {
   };
 
   const handleDeleteUser = async (userId) => {
-    if (!confirm('Are you sure you want to delete this user? This action cannot be undone.')) {
+    if (!confirm('Delete this user? Users with loan history are deactivated instead.')) {
       return;
     }
 
     try {
       const response = await api.delete(`/users/${userId}`);
       if (response.data.success) {
-        setUsers(users.filter(user => user._id !== userId));
-        toast.success('User deleted');
+        if (response.data.data?.deactivated) {
+          setUsers(users.map(user =>
+            user._id === userId ? { ...user, isActive: false } : user
+          ));
+          toast.success('User has loan history, so they were deactivated instead of deleted.');
+        } else {
+          setUsers(users.filter(user => user._id !== userId));
+          setViewingId(null);
+          toast.success('User deleted');
+        }
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to delete user');
@@ -300,8 +308,8 @@ export default function UserManagement() {
           )}
         </div>
 
-        {/* Users table (md+) */}
-        <div className="hidden md:block">
+        {/* Users table (wide container) */}
+        <div className="hidden @2xl:block">
           <table className="w-full table-fixed">
             <thead>
               <tr className="border-b border-border">
@@ -355,8 +363,8 @@ export default function UserManagement() {
           </table>
         </div>
 
-        {/* User cards (phones) */}
-        <div className="md:hidden space-y-3">
+        {/* User cards (narrow container) */}
+        <div className="@2xl:hidden space-y-3">
           {filteredUsers.map((user) => (
             <div
               key={user._id}
@@ -403,6 +411,7 @@ export default function UserManagement() {
         canDelete={!!viewingUser && canDeleteUser(viewingUser)}
         onEdit={(u) => { setViewingId(null); setEditingUser(u); }}
         onDelete={handleDeleteUser}
+        onToggleStatus={(usr) => handleToggleUserStatus(usr._id, usr.isActive)}
         onClose={() => setViewingId(null)}
       />
 

@@ -1,7 +1,7 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { StatusPill } from '@/components/ui/status-pill';
-import { Edit, Trash2 } from 'lucide-react';
+import { Edit, Power, Trash2 } from 'lucide-react';
 
 function formatDate(value) {
   return new Date(value).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
@@ -17,7 +17,7 @@ function Field({ label, children }) {
 }
 
 // Side panel built from the Radix dialog: right-hand panel on md+, full screen on phones.
-export default function UserDetailSheet({ user, roleLabel, canEdit, canDelete, onEdit, onDelete, onClose }) {
+export default function UserDetailSheet({ user, roleLabel, canEdit, canDelete, onEdit, onDelete, onToggleStatus, onClose }) {
   if (!user) return null;
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -46,6 +46,12 @@ export default function UserDetailSheet({ user, roleLabel, canEdit, canDelete, o
               <Button variant="outline" onClick={() => onEdit(user)}>
                 <Edit className="w-4 h-4 mr-2" />
                 Edit
+              </Button>
+            )}
+            {canEdit && onToggleStatus && (
+              <Button variant="outline" onClick={() => onToggleStatus(user)}>
+                <Power className="w-4 h-4 mr-2" />
+                {user.isActive ? 'Deactivate' : 'Activate'}
               </Button>
             )}
             {canDelete && (

@@ -145,7 +145,7 @@ function ManageMenu({ lender, onAdjust, onSetup, onRecord, onHistory }) {
   );
 }
 
-const ROW_GRID = 'md:grid md:grid-cols-[minmax(0,2fr)_7rem_minmax(0,1.3fr)_minmax(0,1.3fr)_6rem] md:items-center md:gap-4';
+const ROW_GRID = '@2xl:grid @2xl:grid-cols-[minmax(0,2fr)_7rem_minmax(0,1.3fr)_minmax(0,1.3fr)_6rem] @2xl:items-center @2xl:gap-4';
 
 function SummaryTile({ label, value }) {
   return (
@@ -225,7 +225,7 @@ export default function SubscriptionManagement() {
           <div className="mb-4 p-4 bg-status-danger-bg text-status-danger-fg rounded-2xl text-sm">{error}</div>
         )}
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+        <div className="grid grid-cols-2 @xl:grid-cols-4 gap-3 mb-6">
           <SummaryTile label="Active" value={summary.active} />
           <SummaryTile label="Trialing" value={summary.trialing} />
           <SummaryTile label="Needs attention" value={summary.attention} />
@@ -245,34 +245,34 @@ export default function SubscriptionManagement() {
               <span className="sr-only">Actions</span>
             </div>
           </div>
-          <div className="space-y-3 md:space-y-0">
+          <div className="space-y-3 @2xl:space-y-0">
             {rows.map(({ lender, isOwner }) => (
               <div
                 key={lender._id}
                 role="row"
                 className={cn(
                   ROW_GRID,
-                  'rounded-2xl border border-border p-4 space-y-3 md:space-y-0 md:rounded-none md:border-0 md:border-b md:px-0 md:py-3 md:last:border-b-0'
+                  'rounded-2xl border border-border p-4 space-y-3 @2xl:space-y-0 @2xl:rounded-none @2xl:border-0 @2xl:border-b @2xl:px-0 @2xl:py-3 @2xl:last:border-b-0'
                 )}
               >
-                <div role="cell" className="flex items-start justify-between gap-2 md:block">
+                <div role="cell" className="flex items-start justify-between gap-2 @2xl:block">
                   <div className="min-w-0">
                     <div className="font-medium text-foreground truncate">{lender.name}</div>
                     {isOwner && <div className="text-xs text-muted-foreground">Platform owner</div>}
                   </div>
-                  <div className="md:hidden">
+                  <div className="@2xl:hidden">
                     <SubscriptionStatusPill status={statusOf(lender)} />
                   </div>
                 </div>
-                <div role="cell" className="hidden md:block">
+                <div role="cell" className="hidden @2xl:block">
                   <SubscriptionStatusPill status={statusOf(lender)} />
                 </div>
-                <div role="cell" className="flex items-start justify-between gap-2 md:block">
-                  <span className="text-xs text-muted-foreground md:hidden">Fee</span>
+                <div role="cell" className="flex items-start justify-between gap-2 @2xl:block">
+                  <span className="text-xs text-muted-foreground @2xl:hidden">Fee</span>
                   <FeeCell billing={lender.subscription?.billing} />
                 </div>
-                <div role="cell" className="flex items-start justify-between gap-2 md:block">
-                  <span className="text-xs text-muted-foreground md:hidden">Access until</span>
+                <div role="cell" className="flex items-start justify-between gap-2 @2xl:block">
+                  <span className="text-xs text-muted-foreground @2xl:hidden">Access until</span>
                   <AccessUntilCell subscription={lender.subscription} />
                 </div>
                 <div role="cell" className="flex justify-end">

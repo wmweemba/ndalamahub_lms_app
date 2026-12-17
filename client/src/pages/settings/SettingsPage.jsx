@@ -125,7 +125,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="p-4 md:p-8 max-w-full">
+    <div className="max-w-full">
       <header className={`mb-6 md:mb-8 ${chosen ? 'hidden md:block' : ''}`}>
         <h1 className="text-[22px] font-medium text-foreground">Settings</h1>
         <p className="text-sm text-muted-foreground mt-2">Manage your application settings and preferences</p>
@@ -176,7 +176,7 @@ export default function SettingsPage() {
           </div>
 
           {/* Content: on phone only when a section is chosen */}
-          <div className={`min-w-0 flex-1 ${chosen ? '' : 'hidden md:block'}`}>
+          <div className={`@container min-w-0 flex-1 ${chosen ? '' : 'hidden md:block'}`}>
             {chosen && (
               <button
                 type="button"

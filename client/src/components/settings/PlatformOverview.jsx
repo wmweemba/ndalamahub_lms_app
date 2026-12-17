@@ -100,7 +100,7 @@ export default function PlatformOverview() {
   if (isLoading) {
     return (
       <div className="space-y-4" aria-busy="true" aria-label="Loading platform overview">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="h-20 animate-pulse rounded-[14px] bg-muted" />
           ))}
@@ -137,7 +137,7 @@ export default function PlatformOverview() {
     <div className="space-y-4">
       <h1 className="text-[22px] font-medium">Platform overview</h1>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
         <KpiTile
           label="Lenders"
           value={lenders.total}
@@ -184,7 +184,7 @@ export default function PlatformOverview() {
       </Section>
 
       <Section title="Platform totals">
-        <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
+        <div className="grid gap-x-8 gap-y-4 @xl:grid-cols-2">
           <div className="divide-y divide-border">
             <p className="pb-1 text-xs text-muted-foreground">Users by role</p>
             {Object.entries(totals.usersByRole || {}).map(([role, n]) => (
@@ -206,7 +206,7 @@ export default function PlatformOverview() {
       </Section>
 
       <Section title="System health">
-        <div className="grid gap-x-8 md:grid-cols-2">
+        <div className="grid gap-x-8 @xl:grid-cols-2">
           <div className="divide-y divide-border">
             <Row label="Uptime">{formatUptime(health.uptimeSeconds)}</Row>
             <Row label="App version">{health.appVersion}</Row>
@@ -238,7 +238,7 @@ export default function PlatformOverview() {
           <p className="text-sm text-muted-foreground">No billing activity yet.</p>
         ) : (
           <>
-            <table className="hidden w-full text-sm md:table">
+            <table className="hidden w-full text-sm @2xl:table">
               <thead>
                 <tr className="text-left text-xs text-muted-foreground">
                   <th className="pb-2 font-normal">When</th>
@@ -260,7 +260,7 @@ export default function PlatformOverview() {
                 ))}
               </tbody>
             </table>
-            <ul className="divide-y divide-border md:hidden">
+            <ul className="divide-y divide-border @2xl:hidden">
               {activity.map((a) => (
                 <li key={a._id} className="space-y-0.5 py-3 text-sm">
                   <div className="flex items-baseline justify-between gap-2">

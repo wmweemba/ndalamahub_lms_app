@@ -41,6 +41,13 @@ async function canTouchUser(reqUser, targetUser) {
   return false;
 }
 
+/** Whether reqUser may change targetUser (password, profile, status, delete):
+ * within reach per canTouchUser, and not senior to reqUser. Reads use
+ * canTouchUser alone. */
+async function canModifyUser(reqUser, targetUser) {
+  return hasMinRole(reqUser.role, targetUser.role) && canTouchUser(reqUser, targetUser);
+}
+
 // @route   GET /api/users
 // @desc    Get all users (with filters)
 // @access  Private (Admin and HR roles)
@@ -412,7 +419,7 @@ router.patch('/:id/status', requireAuth, authorizeMinRole('employer_hr'), async 
     }
 
     // Check company access for non-super users
-    if (!(await canTouchUser(req.user, user))) {
+    if (!(await canModifyUser(req.user, user))) {
       return res.status(403).json({
         success: false,
         message: 'Access denied to this user'
@@ -464,7 +471,7 @@ router.put('/:id/password', requireAuth, async (req, res) => {
     }
 
     // Check company access for non-super users
-    if (!(await canTouchUser(req.user, user))) {
+    if (!(await canModifyUser(req.user, user))) {
       return res.status(403).json({
         success: false,
         message: 'Access denied to this user'
@@ -553,7 +560,7 @@ router.put('/:id', requireAuth, async (req, res) => {
     }
 
     // Check company access for non-super users
-    if (!(await canTouchUser(req.user, user))) {
+    if (!(await canModifyUser(req.user, user))) {
       return res.status(403).json({
         success: false,
         message: 'Access denied to this user'
@@ -657,7 +664,7 @@ router.post('/:id/invite', requireAuth, authorize(['lender_admin', 'lender_offic
       });
     }
 
-    if (!(await canTouchUser(req.user, user))) {
+    if (!(await canModifyUser(req.user, user))) {
       return res.status(403).json({
         success: false,
         message: 'Access denied to this user'
@@ -727,7 +734,7 @@ router.patch('/:id/reset-password', requireAuth, authorize(['platform_admin', 'l
     }
 
     // Check company access
-    if (!(await canTouchUser(req.user, user))) {
+    if (!(await canModifyUser(req.user, user))) {
       return res.status(403).json({
         success: false,
         message: 'Access denied to this user'
@@ -777,7 +784,7 @@ router.delete('/:id', requireAuth, authorizeMinRole('employer_hr'), async (req, 
     }
 
     // Check company access for non-super users
-    if (!(await canTouchUser(req.user, user))) {
+    if (!(await canModifyUser(req.user, user))) {
       return res.status(403).json({
         success: false,
         message: 'Access denied to this user'

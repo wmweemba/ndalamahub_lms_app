@@ -8,6 +8,7 @@ const db = require('../helpers/db');
 const { seedTwoTenants, createLoan } = require('../helpers/fixtures');
 const { authHeader } = require('../helpers/tokens');
 const rolloverLoans = require('../../jobs/rolloverLoans');
+const closeRepaidRolledLoans = require('../../utils/closeRepaidRolledLoans');
 
 async function makeRolloverProduct(companyId, overrides = {}) {
   return LoanProduct.create({
@@ -144,6 +145,78 @@ describe('Phase 20 — rollover engine', () => {
       expect(fresh.rolloverCount).toBe(0);
       expect(fresh.status).toBe('defaulted');
       void result;
+    });
+  });
+
+  // A rolled installment is superseded by the capitalised one that replaced it,
+  // so it must not keep a fully repaid loan open.
+  describe('PUT /api/loans/:id/repayment after a rollover', () => {
+    async function makeRolledLoan() {
+      const loan = await makeRolloverLoan({
+        applicant: fx.borrowerA._id,
+        company: fx.employerA._id,
+        lenderCompany: fx.lenderA._id,
+        product: productA,
+        dueDate: daysAgo(15)
+      });
+      await rolloverLoans();
+      return Loan.findById(loan._id);
+    }
+
+    async function repay(loan, installmentNumber, amount) {
+      return request(app)
+        .put(`/api/loans/${loan._id}/repayment`)
+        .set(await authHeader(fx.lenderAdminA))
+        .send({
+          installmentNumber,
+          amount,
+          paymentDate: daysAgo(0).toISOString(),
+          paymentMethod: 'mobile_money',
+          referenceNumber: 'TEST-REF'
+        });
+    }
+
+    it('completes the loan when the capitalised installment is paid in full', async () => {
+      const loan = await makeRolledLoan();
+      const current = loan.repaymentSchedule[1];
+
+      const res = await repay(loan, current.installmentNumber, current.amount);
+
+      expect(res.status).toBe(200);
+      const fresh = await Loan.findById(loan._id);
+      expect(fresh.repaymentSchedule.map(i => i.status)).toEqual(['rolled', 'paid']);
+      expect(fresh.status).toBe('completed');
+    });
+
+    it('stays active when the capitalised installment is only part paid', async () => {
+      const loan = await makeRolledLoan();
+
+      const res = await repay(loan, loan.repaymentSchedule[1].installmentNumber, 500);
+
+      expect(res.status).toBe(200);
+      const fresh = await Loan.findById(loan._id);
+      expect(fresh.repaymentSchedule[1].status).toBe('partial');
+      expect(fresh.status).toBe('active');
+    });
+
+    it('repair script lists stuck loans on a dry run and closes only those when confirmed', async () => {
+      const stuck = await makeRolledLoan();
+      await repay(stuck, stuck.repaymentSchedule[1].installmentNumber, stuck.repaymentSchedule[1].amount);
+      await Loan.updateOne({ _id: stuck._id }, { $set: { status: 'active' } }); // pre-fix state
+      const stillOwing = await makeRolledLoan();
+
+      const dryRun = await closeRepaidRolledLoans();
+      expect(dryRun.affected.map(l => l.id)).toEqual([stuck.id]);
+      expect(dryRun.closed).toBe(0);
+      expect((await Loan.findById(stuck._id)).status).toBe('active');
+
+      const before = await Loan.findById(stuck._id).lean();
+      const applied = await closeRepaidRolledLoans({ confirmed: true });
+      expect(applied.closed).toBe(1);
+      const after = await Loan.findById(stuck._id).lean();
+      expect(after.status).toBe('completed');
+      expect(after.repaymentSchedule).toEqual(before.repaymentSchedule);
+      expect((await Loan.findById(stillOwing._id)).status).toBe('active');
     });
   });
 

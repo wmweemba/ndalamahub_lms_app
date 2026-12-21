@@ -1,3 +1,10 @@
+# 2026-12-21 (hotfix: repaid loans stayed open after a rollover; branch `hotfix/rolled-loan-completion`, not merged)
+
+- **Bug**: `PUT /api/loans/:id/repayment` completed a loan only when every installment was `paid` or `waived`. A rollover leaves the old installment as `rolled`, so a fully repaid rolled loan stayed `active`. That overstated active loans and could block the borrower's next application.
+- **Fix**: new `Loan.isFullyRepaid()` treats `rolled` as settled, because the capitalised installment replaces it. The repayment route uses it. No amounts, interest or rollover terms change.
+- **Existing loans**: `server/utils/closeRepaidRolledLoans.js` lists affected loans on a dry run and marks them `completed` only with `CONFIRM=yes`. Not yet run on any database.
+- **Verified**: the new test failed before the fix. Server 623/623.
+
 # 2026-12-17 (release gate on `build/ui-cleanup`: dependency patches, Mongoose 9, docs)
 
 - **Why**: the `/release` gate (sec --full, pa --full) found no P0 and nothing this branch introduced. Every finding was already on `main`. William chose to fix all of them before pushing. Production `MONGODB_URI` uses `mongodb://` (not SRV), so the critical driver SRV advisory was not exploitable in production. Dev on Atlas does use SRV.

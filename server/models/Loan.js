@@ -1126,6 +1126,14 @@ loanSchema.methods.canBeDisbursed = function() {
   return this.status === 'approved';
 };
 
+// True when nothing on the schedule is still owed: every installment is paid,
+// waived (early settlement) or rolled (replaced by the capitalised installment
+// that follows it).
+loanSchema.methods.isFullyRepaid = function() {
+  return this.repaymentSchedule.length > 0 &&
+    this.repaymentSchedule.every(i => ['paid', 'waived', 'rolled'].includes(i.status));
+};
+
 // Add method to update payment tracking
 loanSchema.methods.updatePaymentTracking = function() {
   const summary = this.getSummary();

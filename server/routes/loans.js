@@ -994,9 +994,7 @@ router.put('/:id/repayment', requireAuth, authorize('lender_admin', 'lender_offi
       installment.status = 'partial';
     }
 
-    // Check if all installments are paid (or waived via early settlement)
-    const allPaid = loan.repaymentSchedule.every(inst => inst.status === 'paid' || inst.status === 'waived');
-    if (allPaid) {
+    if (loan.isFullyRepaid()) {
       loan.status = 'completed';
     } else {
       loan.status = 'active';

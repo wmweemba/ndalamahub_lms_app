@@ -26,3 +26,7 @@ Against 2026-12-17: entry 143.72 kB then, 143.70 kB now. The Activity tab and lo
 
 - No Lighthouse run and no LCP, CLS or INP numbers. Lighthouse is not installed, and these need a production-like server.
 - Audit query timings at production volume. The dev database holds 4 audit rows.
+
+## After the gate fix (same day)
+
+The three indexes now end in `_id: -1`. Rechecked with `explain`: the lender list, the lender list filtered by type, and loan history are all IXSCAN, then FETCH, then LIMIT. The in-memory SORT is gone, so each page reads only its 25 rows.

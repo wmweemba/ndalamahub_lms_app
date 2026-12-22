@@ -102,6 +102,32 @@ const userSchema = new mongoose.Schema({
   sessionVersion: {
     type: Number,
     default: 0
+  },
+  // Two-factor sign-in. Only the enabled/enabledAt/preferredMethod flags are returned
+  // by default; every secret, hash and counter is select:false and toJSON reduces this
+  // to { enabled, preferredMethod, app: { enabled }, email: { enabled } }.
+  twoFactor: {
+    enabled: { type: Boolean, default: false },
+    preferredMethod: { type: String, enum: ['app', 'email'] },
+    recoveryCodes: { type: [String], select: false },
+    app: {
+      enabled: { type: Boolean, default: false },
+      enabledAt: Date,
+      secret: { type: String, select: false },
+      pendingSecret: { type: String, select: false },
+      pendingAt: { type: Date, select: false },
+      lastUsedStep: { type: Number, select: false }
+    },
+    email: {
+      enabled: { type: Boolean, default: false },
+      enabledAt: Date,
+      codeHash: { type: String, select: false },
+      codePurpose: { type: String, enum: ['sign_in', 'enable'], select: false },
+      codeExpiresAt: { type: Date, select: false },
+      codeAttempts: { type: Number, select: false },
+      sentAt: { type: Date, select: false },
+      sendTimes: { type: [Date], select: false }
+    }
   }
 }, {
   timestamps: true
@@ -153,7 +179,21 @@ userSchema.methods.toJSON = function() {
   delete user.passwordResetToken;
   delete user.passwordResetExpires;
   delete user.sessionVersion;
+  const tf = user.twoFactor || {};
+  user.twoFactor = {
+    enabled: !!tf.enabled,
+    preferredMethod: tf.preferredMethod,
+    app: { enabled: !!(tf.app && tf.app.enabled) },
+    email: { enabled: !!(tf.email && tf.email.enabled) }
+  };
   return user;
 };
+
+// Added to exclusion-style selects as well as select:false, so a later schema
+// change can't quietly start returning a secret.
+userSchema.statics.TWO_FACTOR_HIDDEN_FIELDS =
+  '-twoFactor.recoveryCodes -twoFactor.app.secret -twoFactor.app.pendingSecret -twoFactor.app.pendingAt ' +
+  '-twoFactor.app.lastUsedStep -twoFactor.email.codeHash -twoFactor.email.codePurpose ' +
+  '-twoFactor.email.codeExpiresAt -twoFactor.email.codeAttempts -twoFactor.email.sentAt -twoFactor.email.sendTimes';
 
 module.exports = mongoose.model('User', userSchema);

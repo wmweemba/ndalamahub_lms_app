@@ -135,7 +135,7 @@ router.get('/', requireAuth, authorizeMinRole('employer_hr'), async (req, res) =
     // pagination limit.
     const users = await User.find(finalFilter)
       .populate('company', 'name type')
-      .select('-password -sessionVersion')
+      .select(`-password -sessionVersion ${User.TWO_FACTOR_HIDDEN_FIELDS}`)
       .sort({ createdAt: -1 })
       .limit(2000);
 
@@ -172,7 +172,7 @@ router.get('/:id', requireAuth, async (req, res) => {
 
     const user = await User.findById(id)
       .populate('company', 'name type')
-      .select('-password -sessionVersion');
+      .select(`-password -sessionVersion ${User.TWO_FACTOR_HIDDEN_FIELDS}`);
 
     if (!user) {
       return res.status(404).json({

@@ -229,6 +229,49 @@ function subscriptionNotice(adminUser, company, kind) {
   };
 }
 
+// --- Two-factor emails. No link in any of them; the code email is the only one carrying a code. ---
+const TWO_FACTOR_METHOD_LABEL = { app: 'authenticator app', email: 'email code', recovery: 'recovery code' };
+
+function twoFactorCode(user, code, lenderName, purpose) {
+  const reason = purpose === 'enable'
+    ? 'turn on email codes for your account'
+    : 'sign in to your account';
+  const where = lenderName ? `${escapeHtmlAttr(lenderName)} on NdalamaHub` : 'NdalamaHub';
+  return {
+    subject: 'Your NdalamaHub verification code',
+    html: layout('Your verification code', `
+      <p>Hi ${user.firstName},</p>
+      <p>Use this code to ${reason} at ${where}. It is valid for 10 minutes and works once.</p>
+      <p style="font-size:28px;letter-spacing:6px;font-weight:bold;"><strong>${code}</strong></p>
+      <p>Never share this code with anyone. NdalamaHub staff will never ask for it. If you did not ask for it, ignore this email and consider changing your password.</p>
+    `)
+  };
+}
+
+function twoFactorMethodChanged(user, method, action) {
+  const label = TWO_FACTOR_METHOD_LABEL[method] || 'two-factor method';
+  const verb = action === 'enabled' ? 'turned on' : 'turned off';
+  return {
+    subject: `Two-factor sign-in: ${label} ${verb}`,
+    html: layout('Two-factor sign-in changed', `
+      <p>Hi ${user.firstName},</p>
+      <p>The ${label} was ${verb} for your NdalamaHub account.</p>
+      <p>If this was not you, change your password now and tell your administrator.</p>
+    `)
+  };
+}
+
+function twoFactorRecoveryCodeUsed(user, codesLeft) {
+  return {
+    subject: 'A recovery code was used on your NdalamaHub account',
+    html: layout('Recovery code used', `
+      <p>Hi ${user.firstName},</p>
+      <p>A recovery code was used to sign in to your NdalamaHub account. You have ${codesLeft} recovery code${codesLeft === 1 ? '' : 's'} left.</p>
+      <p>If this was not you, change your password now and tell your administrator.</p>
+    `)
+  };
+}
+
 module.exports = {
   passwordReset,
   accountInvite,
@@ -241,5 +284,8 @@ module.exports = {
   ticketUpdate,
   ticketCreated,
   applicationReceived,
-  subscriptionNotice
+  subscriptionNotice,
+  twoFactorCode,
+  twoFactorMethodChanged,
+  twoFactorRecoveryCodeUsed
 };

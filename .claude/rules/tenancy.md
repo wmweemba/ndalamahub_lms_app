@@ -59,4 +59,5 @@ The `AuditLog` collection (`server/models/AuditLog.js`) records who changed what
 - **Write timing**: `logAudit` (`server/utils/auditLog.js`) runs after the change saves. A failed write logs an error and alerts the platform owner (Telegram, at most once per 10 minutes). It never fails the request.
 - **Append-only (D5)**: the app enforces this, not the database. Anyone with direct database access could still alter the log. Say so to clients.
 - **Read scope**: `auditScopeFilter` in `server/utils/tenantScope.js`. `lender_admin` reads and exports their own lender's log. `lender_officer` sees history only for loans they can open. Employer roles and borrowers see nothing. Routes must not build their own audit filter.
+- **Not audited on purpose**: `lastLogin`, payment-reminder stamps, the forgot-password token stamp, Lipila and subscription changes (these use `BillingAuditLog`), and public intake submissions.
 - **Rule**: a new route that changes a loan, product, user or rule must call `logAudit`.

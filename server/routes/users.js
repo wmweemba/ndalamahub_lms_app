@@ -35,17 +35,23 @@ const { logAudit, snapshotUser, changedKeys } = require('../utils/auditLog');
  * lender never sees platform staff activity. Values for names, email, phone
  * and the like are never stored: callers pass field names via changedFields. */
 async function auditUser(req, target, action, { before, after, changedFields } = {}) {
-  const lenderCompany = target.role === 'platform_admin' ? null : await companyLenderId(target.company);
-  return logAudit({
-    req,
-    lenderCompany,
-    action,
-    entityType: 'user',
-    entityId: target._id,
-    before,
-    after,
-    changedFields
-  });
+  try {
+    const lenderCompany = target.role === 'platform_admin' ? null : await companyLenderId(target.company);
+    return await logAudit({
+      req,
+      lenderCompany,
+      action,
+      entityType: 'user',
+      entityId: target._id,
+      before,
+      after,
+      changedFields
+    });
+  } catch (error) {
+    // Must never turn a successful request into a 500
+    console.error(`[audit] could not prepare ${action} for ${target && target._id}:`, error.message);
+    return null;
+  }
 }
 
 /** Whether reqUser may act on targetUser: platform admin, same company, or

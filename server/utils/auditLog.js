@@ -92,8 +92,10 @@ async function logAudit({
     const now = Date.now();
     if (now - lastAlertAt >= ALERT_INTERVAL_MS) {
       lastAlertAt = now;
+      // Never awaited: an alert must not slow or fail the request.
       try {
-        await sendTelegramMessage(`Audit log write failed: ${action} for ${entityId}`);
+        void Promise.resolve(sendTelegramMessage(`Audit log write failed: ${action} for ${entityId}`))
+          .catch((e) => console.error('[audit] alert failed:', e.message));
       } catch (e) {
         console.error('[audit] alert failed:', e.message);
       }

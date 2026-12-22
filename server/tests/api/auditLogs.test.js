@@ -187,6 +187,24 @@ describe('Audit log API (A4)', () => {
       expect((await get('/api/audit-logs/export', fx.lenderOfficerA)).status).toBe(403);
     });
 
+    it('is 403 for employer_admin, employer_hr and borrower', async () => {
+      for (const u of [fx.employerAdminA, fx.employerHrA, fx.borrowerA]) {
+        expect((await get('/api/audit-logs/export', u)).status).toBe(403);
+      }
+    });
+
+    it('a lender admin passing another lender\'s performedBy sees none of that lender\'s rows', async () => {
+      const res = await get(`/api/audit-logs?performedBy=${fx.lenderAdminB._id}`, fx.lenderAdminA);
+      expect(res.status).toBe(200);
+      expect(res.body.data.total).toBe(0);
+    });
+
+    it('rejects impossible dates with 400', async () => {
+      expect((await get('/api/audit-logs?from=2026-02-31', fx.lenderAdminA)).status).toBe(400);
+      expect((await get('/api/audit-logs?to=2026-13-01', fx.lenderAdminA)).status).toBe(400);
+      expect((await get('/api/audit-logs?from=2026-02-28', fx.lenderAdminA)).status).toBe(200);
+    });
+
     it('returns a workbook with only the caller\'s lender rows', async () => {
       const res = await download('/api/audit-logs/export', fx.lenderAdminA);
       expect(res.status).toBe(200);

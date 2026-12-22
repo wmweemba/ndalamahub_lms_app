@@ -165,6 +165,95 @@ describe('Audit log: admin changes', () => {
     });
   });
 
+  describe('more user events', () => {
+    it('records user.created for POST /api/users', async () => {
+      const res = await request(app).post('/api/users').set(await authHeader(fx.lenderAdminA)).send({
+        firstName: 'New', lastName: 'Hire', username: 'newhire1', email: 'newhire1@example.com',
+        phone: '+260971000111', password: 'Secret123!x', role: 'employer_hr', company: String(fx.employerA._id), department: 'HR'
+      });
+      expect(res.status).toBe(201);
+      const rows = await one({ action: 'user.created', 'after.company': String(fx.employerA._id), performedBy: fx.lenderAdminA._id });
+      expect(rows.length).toBeGreaterThan(0);
+      expect(JSON.stringify(rows)).not.toContain('Secret123');
+    });
+
+    it('records user.status_changed for PATCH /:id/status', async () => {
+      const t = await createUser({ username: 'statususer', role: 'employer_hr', company: fx.employerA._id, department: 'HR' });
+      const res = await request(app).patch(`/api/users/${t._id}/status`).set(await authHeader(fx.lenderAdminA)).send({ isActive: false });
+      expect(res.status).toBe(200);
+      const rows = await one({ entityId: t._id, action: 'user.status_changed' });
+      expect(rows).toHaveLength(1);
+      expect(rows[0].after.isActive).toBe(false);
+    });
+
+    it('records user.password_changed for PUT /:id/password', async () => {
+      const t = await createUser({ username: 'pwuser', role: 'employer_hr', company: fx.employerA._id, department: 'HR' });
+      const res = await request(app).put(`/api/users/${t._id}/password`).set(await authHeader(fx.lenderAdminA)).send({ newPassword: 'Changed123!x' });
+      expect(res.status).toBe(200);
+      const rows = await one({ entityId: t._id, action: 'user.password_changed' });
+      expect(rows).toHaveLength(1);
+      expect(String(rows[0].performedBy)).toBe(String(fx.lenderAdminA._id));
+      expect(JSON.stringify(rows[0])).not.toContain('Changed123');
+    });
+
+    it('records user.invited for POST /:id/invite', async () => {
+      const t = await createUser({ username: 'inviteuser', role: 'employer_hr', company: fx.employerA._id, department: 'HR' });
+      const res = await request(app).post(`/api/users/${t._id}/invite`).set(await authHeader(fx.lenderAdminA));
+      expect(res.status).toBe(200);
+      const rows = await one({ entityId: t._id, action: 'user.invited' });
+      expect(rows).toHaveLength(1);
+    });
+
+    it('records a token-based password reset, performed by the user', async () => {
+      const { generatePasswordResetToken } = require('../../utils/auth');
+      const t = await createUser({ username: 'tokenreset', role: 'lender_officer', company: fx.lenderA._id });
+      const { resetToken, hashedToken } = generatePasswordResetToken();
+      await User.updateOne({ _id: t._id }, { passwordResetToken: hashedToken, passwordResetExpires: Date.now() + 600000 });
+      const res = await request(app).post('/api/auth/reset-password').send({ token: resetToken, newPassword: 'Tokenreset123!x' });
+      expect(res.status).toBe(200);
+      const rows = await one({ entityId: t._id, action: 'user.password_reset' });
+      expect(rows).toHaveLength(1);
+      expect(String(rows[0].performedBy)).toBe(String(t._id));
+      expect(JSON.stringify(rows[0])).not.toContain(resetToken);
+    });
+
+    it('a failing lender lookup does not turn a successful request into a 500', async () => {
+      const t = await createUser({ username: 'lookupfail', role: 'employer_hr', company: fx.employerA._id, department: 'HR' });
+      const auth = await authHeader(fx.lenderAdminA);
+      // Let the access checks resolve the lender, then fail the audit helper's own lookup.
+      const orig = Company.findById.bind(Company);
+      let lookups = 0;
+      const spy = jest.spyOn(Company, 'findById').mockImplementation((...args) => {
+        const q = orig(...args);
+        const origSelect = q.select.bind(q);
+        q.select = (fields) => {
+          if (fields === 'lenderCompany type') {
+            lookups += 1;
+            if (global.__failLookupAt && lookups === global.__failLookupAt) return Promise.reject(new Error('db down'));
+          }
+          return origSelect(fields);
+        };
+        return q;
+      });
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        global.__failLookupAt = 0;
+        const probe = await createUser({ username: 'lookupprobe', role: 'employer_hr', company: fx.employerA._id, department: 'HR' });
+        lookups = 0;
+        await request(app).patch(`/api/users/${probe._id}/status`).set(auth).send({ isActive: false });
+        global.__failLookupAt = lookups; // the last lookup in the request is the audit helper's
+        lookups = 0;
+        const res = await request(app).patch(`/api/users/${t._id}/status`).set(auth).send({ isActive: false });
+        expect(res.status).toBe(200);
+        expect(await AuditLog.countDocuments({ entityId: t._id, action: 'user.status_changed' })).toBe(0);
+      } finally {
+        global.__failLookupAt = 0;
+        spy.mockRestore();
+        errSpy.mockRestore();
+      }
+    });
+  });
+
   describe('lending rules', () => {
     it('records before and after', async () => {
       const res = await request(app).put(`/api/companies/${fx.lenderA._id}/settings`).set(await authHeader(fx.lenderAdminA))
@@ -259,12 +348,39 @@ describe('Audit log: admin changes', () => {
       expect(ok.status).toBe(200);
       const bad = await login('lenderofficerb', 'TypedWrong999!');
       expect(bad.status).toBe(401);
+      await new Promise((r) => setTimeout(r, 150)); // failed sign-in audit is not awaited
 
       const rows = await one({ entityId: fx.lenderOfficerB._id, action: { $in: ['auth.signed_in', 'auth.sign_in_failed'] } });
       expect(rows.map((r) => r.action).sort()).toEqual(['auth.sign_in_failed', 'auth.signed_in']);
       rows.forEach((r) => expect(String(r.lenderCompany)).toBe(String(fx.lenderB._id)));
       expect(JSON.stringify(rows)).not.toContain('TypedWrong999');
       expect(JSON.stringify(rows)).not.toContain('lenderofficerb');
+    });
+
+    it('writes one failed sign-in row per user per window and counts the rest', async () => {
+      const u = await createUser({ username: 'throttled', role: 'lender_officer', company: fx.lenderA._id });
+      const settle = () => new Promise((r) => setTimeout(r, 150));
+      for (let i = 0; i < 3; i++) {
+        expect((await login('throttled', 'Wrong12345!x')).status).toBe(401);
+      }
+      await settle();
+      let rows = await one({ entityId: u._id, action: 'auth.sign_in_failed' });
+      expect(rows).toHaveLength(1);
+      expect(rows[0].meta?.suppressedAttempts).toBeUndefined();
+
+      // Next window: the row carries the suppressed count
+      const realNow = Date.now;
+      Date.now = () => realNow() + 16 * 60 * 1000;
+      try {
+        // fresh rate-limit key so the 5-attempt limiter does not interfere
+        await request(app).post('/api/auth/login').set('X-Forwarded-For', '10.9.9.9').send({ username: 'throttled', password: 'Wrong12345!x' });
+        await settle();
+      } finally {
+        Date.now = realNow;
+      }
+      rows = await one({ entityId: u._id, action: 'auth.sign_in_failed' });
+      expect(rows).toHaveLength(2);
+      expect(rows.some((r) => r.meta && r.meta.suppressedAttempts === 2)).toBe(true);
     });
 
     it('records nothing for borrowers or unknown usernames', async () => {

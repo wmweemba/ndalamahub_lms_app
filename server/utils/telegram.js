@@ -9,7 +9,8 @@ async function sendTelegramMessage(text) {
     const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text })
+      body: JSON.stringify({ chat_id: chatId, text }),
+      signal: AbortSignal.timeout(3000)
     });
     if (!res.ok) console.error('[telegram] send failed:', res.status, await res.text());
     return { skipped: false, ok: res.ok };

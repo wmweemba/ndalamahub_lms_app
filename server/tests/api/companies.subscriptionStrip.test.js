@@ -51,4 +51,16 @@ describe('PUT /api/companies/:id cannot touch billing state for lender_admin', (
     expect(after.subscription?.status).toBe(before.status);
     expect(after.subscription?.currentPeriodEnd?.getTime?.()).toBe(before.currentPeriodEnd?.getTime?.());
   });
+
+  it('platform_admin cannot change lending rules through PUT /:id (must use the audited /settings route)', async () => {
+    const before = (await Company.findById(fx.lenderA._id)).toObject().settings || {};
+    const res1 = await request(app).put(`/api/companies/${fx.lenderA._id}`).set(await authHeader(fx.platformAdmin))
+      .send({ description: 'rules strip', settings: { maxLoanAmount: 123 } });
+    expect(res1.status).toBe(200);
+    const res2 = await request(app).put(`/api/companies/${fx.lenderA._id}`).set(await authHeader(fx.platformAdmin))
+      .send({ 'settings.maxLoanAmount': 456 });
+    expect(res2.status).toBe(200);
+    const after = (await Company.findById(fx.lenderA._id)).toObject().settings || {};
+    expect(after.maxLoanAmount).toBe(before.maxLoanAmount);
+  });
 });

@@ -185,6 +185,9 @@ router.put('/:id', requireAuth, async (req, res) => {
             // All billing changes go through /api/subscriptions so they are audited.
             delete body.subscription;
             Object.keys(body).forEach((k) => { if (k.startsWith('subscription.')) delete body[k]; });
+            // Lending rules go through the audited PUT /:id/settings.
+            delete body.settings;
+            Object.keys(body).forEach((k) => { if (k.startsWith('settings.')) delete body[k]; });
             const updatedCompany = await Company.findByIdAndUpdate(
                 companyId,
                 body,

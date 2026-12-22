@@ -332,6 +332,18 @@ router.put('/:id/approve', requireAuth, authorize('lender_admin', 'lender_office
     application.createdLoan = loan._id;
     await application.save();
 
+    // Build the response first: it is the last step that can throw, so an
+    // unwound approval never leaves audit rows behind.
+    const payload = {
+      success: true,
+      data: {
+        application,
+        user: borrower.toJSON(),
+        loan: loan.toJSON(),
+        collateral: collateral ? collateral.toJSON() : null
+      }
+    };
+
     // Logged only after the final save, so an unwound approval writes nothing.
     // Each entry is written as its own record; none of them can fail the request.
     const lenderId = lenderCompany._id;
@@ -384,15 +396,7 @@ router.put('/:id/approve', requireAuth, authorize('lender_admin', 'lender_office
       });
     }
 
-    res.json({
-      success: true,
-      data: {
-        application,
-        user: borrower.toJSON(),
-        loan: loan.toJSON(),
-        collateral: collateral ? collateral.toJSON() : null
-      }
-    });
+    res.json(payload);
   } catch (error) {
     // All-or-nothing: unwind anything created before the failure.
     if (created.collateral) await Collateral.deleteOne({ _id: created.collateral._id }).catch(() => {});

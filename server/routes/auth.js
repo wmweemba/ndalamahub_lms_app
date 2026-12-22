@@ -15,19 +15,46 @@ const { logAudit } = require('../utils/auditLog');
 
 /** Audit entry for a user acting on their own account. Platform admins are
  * logged with no lender so a lender never sees platform staff activity. */
-async function auditSelf(req, user, action) {
-  const lenderCompany = user.role === 'platform_admin' ? null : await companyLenderId(user.company);
-  return logAudit({
-    req,
-    source: 'user',
-    performedBy: user._id,
-    performedByRole: user.role,
-    lenderCompany,
-    action,
-    entityType: 'user',
-    entityId: user._id,
-    changedFields: []
-  });
+async function auditSelf(req, user, action, meta) {
+  try {
+    const lenderCompany = user.role === 'platform_admin' ? null : await companyLenderId(user.company);
+    return await logAudit({
+      req,
+      source: 'user',
+      performedBy: user._id,
+      performedByRole: user.role,
+      lenderCompany,
+      action,
+      entityType: 'user',
+      entityId: user._id,
+      changedFields: [],
+      meta
+    });
+  } catch (error) {
+    // Must never turn a successful request into a 500
+    console.error(`[audit] could not prepare ${action} for ${user && user._id}:`, error.message);
+    return null;
+  }
+}
+
+// One failed-sign-in row per user per 15 minutes (in memory, single process).
+const FAILED_AUDIT_WINDOW_MS = 15 * 60 * 1000;
+const failedAuditState = new Map(); // userId -> { at, suppressed }
+function auditFailedSignIn(req, user) {
+  const now = Date.now();
+  const key = String(user._id);
+  // Prune other users' expired keys (this user's own is read below to carry its count)
+  for (const [k, v] of failedAuditState) {
+    if (k !== key && now - v.at >= FAILED_AUDIT_WINDOW_MS) failedAuditState.delete(k);
+  }
+  const prev = failedAuditState.get(key);
+  if (prev && now - prev.at < FAILED_AUDIT_WINDOW_MS) {
+    prev.suppressed += 1;
+    return null;
+  }
+  const suppressed = prev ? prev.suppressed : 0;
+  failedAuditState.set(key, { at: now, suppressed: 0 });
+  return auditSelf(req, user, 'auth.sign_in_failed', suppressed ? { suppressedAttempts: suppressed } : undefined);
 }
 
 // Rate limiter for login attempts
@@ -68,7 +95,7 @@ router.post('/login', async (req, res) => {
         const isValid = await user.comparePassword(password);
         if (!isValid) {
             // Staff accounts only; nothing typed is stored
-            if (user.role !== 'borrower') await auditSelf(req, user, 'auth.sign_in_failed');
+            if (user.role !== 'borrower') void auditFailedSignIn(req, user);
             return res.status(401).json({ message: 'Invalid username or password' });
         }
 

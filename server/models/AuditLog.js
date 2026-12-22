@@ -39,9 +39,9 @@ const auditLogSchema = new mongoose.Schema(
   { timestamps: { createdAt: true, updatedAt: false } }
 );
 
-auditLogSchema.index({ lenderCompany: 1, createdAt: -1 });
-auditLogSchema.index({ loan: 1, createdAt: -1 });
-auditLogSchema.index({ createdAt: -1 });
+auditLogSchema.index({ lenderCompany: 1, createdAt: -1, _id: -1 });
+auditLogSchema.index({ loan: 1, createdAt: -1, _id: -1 });
+auditLogSchema.index({ createdAt: -1, _id: -1 });
 
 // Mongoose 9: pre hooks get no `next`; throwing aborts the operation.
 const reject = function () {

@@ -19,7 +19,12 @@ const isId = (v) => typeof v === 'string' && mongoose.Types.ObjectId.isValid(v) 
 const parseDay = (value, endOfDay) => {
   if (typeof value !== 'string' || !DATE_RE.test(value)) return null;
   const d = new Date(`${value}${endOfDay ? 'T23:59:59.999' : 'T00:00:00.000'}${LUSAKA_OFFSET}`);
-  return Number.isNaN(d.getTime()) ? null : d;
+  if (Number.isNaN(d.getTime())) return null;
+  // Round trip: reject impossible days such as 2026-02-31 that Date would roll over
+  const [y, m, day] = value.split('-').map(Number);
+  const check = new Date(Date.UTC(y, m - 1, day));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== day) return null;
+  return d;
 };
 
 /** Build a filter from the query string. Returns { filter } or { error }. */

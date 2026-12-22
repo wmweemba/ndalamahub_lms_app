@@ -1,5 +1,7 @@
 # 2026-12-22 (login security: two-step sign-in, one password rule; branch `build/login-security`)
 
+- Walkthrough fix: the `/api/auth` per-IP limit (50 per 15 minutes) no longer counts read-only GETs. `/me` and `/two-factor/status` run on every page load, so an office sharing one IP could be locked out. Per-account limits are unchanged.
+
 - **Scope**: Part B of `docs/build/audit-and-login-security/plan.md` (units B1 to B7). Not yet deployed. Enforcement is off until `TWO_FACTOR_ENFORCED=true`.
 - **Passwords**: one 12-character rule (plus the four existing character rules, 72-byte cap) on every route that sets a password. Older passwords still sign in. Every password change or reset ends the user's other sessions (`User.sessionVersion`); the device that changed it stays in. Client checks and hints use the same rule, and temporary passwords use the browser's cryptographic generator.
 - **Two-step sign-in**: authenticator app (TOTP on Node `crypto`) or email code, 10 recovery codes, for staff roles only. Pending session after the password step; secrets encrypted and email codes keyed-hashed with `TWO_FACTOR_ENC_KEY`. Enrolment API under `/api/auth/two-factor/*`, including `POST /email/send` for management codes. Failed second steps are audited, emailed (once per 15 minutes) and capped at 20 per 24 hours. `platform_admin` must use the app, and email codes turn off when a user becomes `platform_admin`. Two-step clears on demotion to borrower.

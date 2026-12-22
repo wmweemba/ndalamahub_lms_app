@@ -3,6 +3,7 @@ require('../models/User'); // registers the schema populate('applicant', ...) ne
 const LoanProduct = require('../models/LoanProduct');
 const { sendEmail } = require('../utils/email');
 const emailTemplates = require('../utils/emailTemplates');
+const { logAudit, snapshotLoan } = require('../utils/auditLog');
 
 /**
  * Roll over loans whose product has rollover enabled, are still active/in
@@ -50,9 +51,16 @@ async function rolloverLoans(asOf = new Date()) {
     );
     if (outstandingBefore <= 0) continue;
 
+    const beforeSnapshot = snapshotLoan(loan);
     const entry = loan.rollover();
     await loan.save();
     loansRolled += 1;
+
+    await logAudit({
+      source: 'system', action: 'loan.rolled_over', entityType: 'loan', entityId: loan._id, loan: loan._id,
+      lenderCompany: loan.lenderCompany, before: beforeSnapshot, after: snapshotLoan(loan),
+      meta: { rollover: entry && typeof entry.toObject === 'function' ? entry.toObject() : entry }
+    });
 
     const borrower = loan.applicant;
     if (borrower?.email) {

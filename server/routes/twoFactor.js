@@ -12,7 +12,7 @@ const express = require('express');
 const router = express.Router();
 const User = require('../models/User');
 const Company = require('../models/Company');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, isTwoFactorRequired, countingTwoFactorMethods } = require('../middleware/auth');
 const { sendEmail } = require('../utils/email');
 const emailTemplates = require('../utils/emailTemplates');
 const { companyLenderId } = require('../utils/tenantScope');
@@ -366,6 +366,63 @@ async function newCodesIfNone(userId) {
   return { plain, hashed: plain.map(crypto2f.hashRecoveryCode) };
 }
 
+
+/**
+ * Clear every two-factor method, recovery code and pending state for a user and end all their
+ * sessions. Used by the admin reset. Returns true when a user was updated. Touches no password.
+ */
+async function resetAllTwoFactor(userId) {
+  const res = await User.updateOne(
+    { _id: userId },
+    {
+      $set: {
+        'twoFactor.enabled': false,
+        'twoFactor.app.enabled': false,
+        'twoFactor.email.enabled': false,
+        'twoFactor.recoveryCodes': []
+      },
+      $unset: {
+        'twoFactor.preferredMethod': '',
+        'twoFactor.app.secret': '', 'twoFactor.app.pendingSecret': '', 'twoFactor.app.pendingAt': '',
+        'twoFactor.app.lastUsedStep': '', 'twoFactor.app.enabledAt': '',
+        'twoFactor.email.codeHash': '', 'twoFactor.email.codePurpose': '', 'twoFactor.email.codeExpiresAt': '',
+        'twoFactor.email.codeAttempts': '', 'twoFactor.email.enabledAt': ''
+      },
+      $inc: { sessionVersion: 1 }
+    }
+  );
+  return res.matchedCount === 1;
+}
+
+/**
+ * Turn the email method off because the address or role changed (D18). `user` is a loaded User
+ * (flags only). Clears any pending email code whether or not the method was on. Returns true when
+ * the method had been on. Leaves the app method and, if one remains, the recovery codes alone.
+ */
+async function turnOffEmailMethod(user) {
+  const tf = user.twoFactor || {};
+  const wasOn = !!(tf.email && tf.email.enabled);
+  const unset = {
+    'twoFactor.email.codeHash': '', 'twoFactor.email.codePurpose': '',
+    'twoFactor.email.codeExpiresAt': '', 'twoFactor.email.codeAttempts': ''
+  };
+  const set = {};
+  if (wasOn) {
+    set['twoFactor.email.enabled'] = false;
+    unset['twoFactor.email.enabledAt'] = '';
+    if (tf.app && tf.app.enabled) {
+      set['twoFactor.enabled'] = true;
+      set['twoFactor.preferredMethod'] = 'app';
+    } else {
+      set['twoFactor.enabled'] = false;
+      set['twoFactor.recoveryCodes'] = [];
+      unset['twoFactor.preferredMethod'] = '';
+    }
+  }
+  await User.updateOne({ _id: user._id }, { ...(wasOn ? { $set: set } : {}), $unset: unset });
+  return wasOn;
+}
+
 const guard = [requireAuth, staffOnly];
 
 // @route GET /api/auth/two-factor/status
@@ -375,10 +432,11 @@ router.get('/status', ...guard, async (req, res) => {
     const tf = user.twoFactor || {};
     const configured = crypto2f.isConfigured();
     const emailAvailable = configured && resendConfigured() && !!user.email && emailAllowedFor(user);
+    let required = true; // fails closed: if the policy can't be read, report it as required
+    try { required = await isTwoFactorRequired(user); } catch (e) { console.error('[two-factor] policy lookup failed:', e.message); }
     res.json({
       enabled: hasTwoFactor(user),
-      // TODO(B4): true when policy requires two-factor for this user
-      required: false,
+      required,
       preferredMethod: tf.preferredMethod || null,
       recoveryCodesLeft: (tf.recoveryCodes || []).length,
       app: { enabled: !!(tf.app && tf.app.enabled), available: configured },
@@ -531,7 +589,18 @@ router.post('/disable', ...guard, needsKey, limited, async (req, res) => {
     if (!(await passwordOk(user, password))) return wrongPassword(res);
     const tf = user.twoFactor;
     if (!tf[method].enabled) return res.status(400).json({ message: 'That method is not on' });
-    // TODO(B4): 403 when policy requires this user to keep (this method of) two-factor on.
+    // A required user can't turn off the last method that counts for them (platform_admin: the app only)
+    let required;
+    try { required = await isTwoFactorRequired(user); } catch (e) { required = true; } // fails closed
+    if (required) {
+      const remaining = countingTwoFactorMethods(user).filter((m) => m !== method);
+      if (remaining.length === 0) {
+        return res.status(403).json({
+          code: 'TWO_FACTOR_REQUIRED',
+          message: 'Two-step sign-in is required for your account, so your last method cannot be turned off.'
+        });
+      }
+    }
     const used = await checkAnyCode(user, code);
     if (!used) return wrongCode(res);
 
@@ -615,5 +684,8 @@ module.exports.core = {
   emailAllowedFor,
   dailyLocked,
   recordDailyFailure,
-  notifyFailedSecondStep
+  notifyFailedSecondStep,
+  resetAllTwoFactor,
+  turnOffEmailMethod,
+  notify
 };

@@ -1,4 +1,6 @@
 const User = require('../models/User');
+const Company = require('../models/Company');
+const crypto2f = require('../utils/twoFactorCrypto');
 
 // Role hierarchy, single source of truth for authorizeMinRole and hasMinRole
 const ROLE_HIERARCHY = {
@@ -11,6 +13,62 @@ const ROLE_HIERARCHY = {
 };
 
 const SESSION_ABSOLUTE_MS = 7 * 24 * 60 * 60 * 1000; // 7-day absolute cap, independent of rolling idle expiry
+
+
+// ---------------------------------------------------------------------------
+// Two-factor policy (B4). Read at request time so TWO_FACTOR_ENFORCED is also the rollback switch.
+// ---------------------------------------------------------------------------
+const LENDER_STAFF = ['lender_admin', 'lender_officer'];
+
+const twoFactorEnforced = () => process.env.TWO_FACTOR_ENFORCED === 'true' && crypto2f.isConfigured();
+
+/** Methods that satisfy the requirement for this user: platform_admin needs the app (D16), lender staff either. */
+function countingMethods(user) {
+    const tf = (user && user.twoFactor) || {};
+    const methods = [];
+    if (tf.app && tf.app.enabled) methods.push('app');
+    if (user.role !== 'platform_admin' && tf.email && tf.email.enabled) methods.push('email');
+    return methods;
+}
+
+/**
+ * Whether policy requires two-factor for this user. Throws when the lender
+ * company cannot be read (callers refuse); a missing company means required.
+ */
+async function isTwoFactorRequired(user) {
+    if (!twoFactorEnforced()) return false;
+    if (user.role === 'platform_admin') return true;
+    if (!LENDER_STAFF.includes(user.role)) return false;
+    if (!user.company) return true;
+    const company = await Company.findById(user.company).select('security.requireTwoFactor').lean();
+    if (!company) return true;
+    return !!(company.security && company.security.requireTwoFactor === true);
+}
+
+// Paths a required-but-not-enrolled user can still reach: sign-in, enrolment and sign-out
+// (all under /api/auth), the health check and the public intake.
+const SETUP_EXEMPT = [/^\/api\/auth(\/|$)/, /^\/api\/health\/?$/, /^\/api\/public(\/|$)/];
+
+/** Returns true when the request must be refused (response already sent). Fails closed. */
+async function refuseIfSetupRequired(req, res, user) {
+    if (!twoFactorEnforced()) return false;
+    if (user.role !== 'platform_admin' && !LENDER_STAFF.includes(user.role)) return false;
+    if (countingMethods(user).length > 0) return false; // enrolled: company lookup not needed
+    const path = (req.originalUrl || req.url || '').split('?')[0];
+    if (SETUP_EXEMPT.some((re) => re.test(path))) return false;
+    try {
+        if (!(await isTwoFactorRequired(user))) return false;
+    } catch (error) {
+        console.error('Two-factor policy check failed:', error.message);
+        res.status(503).json({ code: 'TWO_FACTOR_CHECK_FAILED', message: 'Could not check sign-in requirements. Try again shortly.' });
+        return true;
+    }
+    res.status(403).json({
+        code: 'TWO_FACTOR_SETUP_REQUIRED',
+        message: 'Set up two-step sign-in to continue.'
+    });
+    return true;
+}
 
 // Global, mounted once in app.js before every route. Loads the session's user
 // fresh on every request (no stale JWT payload) and attaches the same
@@ -35,7 +93,7 @@ const loadUser = async (req, res, next) => {
     }
 
     try {
-        const user = await User.findById(req.session.userId).select('username role company isActive sessionVersion');
+        const user = await User.findById(req.session.userId).select('username role company isActive sessionVersion twoFactor.enabled twoFactor.app.enabled twoFactor.email.enabled');
         if (!user || !user.isActive) {
             return destroyAndReject('Session invalid. Please log in again.');
         }
@@ -51,6 +109,7 @@ const loadUser = async (req, res, next) => {
             role: user.role,
             company: user.company
         };
+        if (await refuseIfSetupRequired(req, res, user)) return;
         next();
     } catch (error) {
         console.error('Session user load error:', error);
@@ -158,5 +217,7 @@ module.exports = {
     authorizeRole,
     authorizeMinRole,
     authorizeCompany,
-    hasMinRole
+    hasMinRole,
+    isTwoFactorRequired,
+    countingTwoFactorMethods: countingMethods
 };

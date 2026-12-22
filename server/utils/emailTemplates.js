@@ -295,6 +295,28 @@ function twoFactorRecoveryCodesRegenerated(user) {
   };
 }
 
+function twoFactorEmailChanged(user) {
+  return {
+    subject: 'The email address on your NdalamaHub account was changed',
+    html: layout('Email address changed', `
+      <p>Hi ${user.firstName},</p>
+      <p>The email address on your NdalamaHub account was changed, so sign-in codes by email were turned off. Your other two-step sign-in methods are unchanged.</p>
+      <p>If this was not you, tell your administrator now.</p>
+    `)
+  };
+}
+
+function twoFactorResetByAdmin(user) {
+  return {
+    subject: 'Two-step sign-in was reset on your NdalamaHub account',
+    html: layout('Two-step sign-in reset', `
+      <p>Hi ${user.firstName},</p>
+      <p>An administrator reset two-step sign-in on your NdalamaHub account. Your authenticator app, email codes and recovery codes no longer work, and you were signed out everywhere. Your password was not changed.</p>
+      <p>You may be asked to set up two-step sign-in again the next time you sign in. If you did not expect this, tell your administrator.</p>
+    `)
+  };
+}
+
 module.exports = {
   passwordReset,
   accountInvite,
@@ -312,5 +334,7 @@ module.exports = {
   twoFactorMethodChanged,
   twoFactorRecoveryCodeUsed,
   twoFactorFailedSecondStep,
-  twoFactorRecoveryCodesRegenerated
+  twoFactorRecoveryCodesRegenerated,
+  twoFactorEmailChanged,
+  twoFactorResetByAdmin
 };

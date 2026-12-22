@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const User = require('../models/User');
 const Company = require('../models/Company');
@@ -30,11 +31,12 @@ const {
   companyLenderId
 } = require('../utils/tenantScope');
 const { logAudit, snapshotUser, changedKeys } = require('../utils/auditLog');
+const { takeAttempt, refundAttempt, resetAllTwoFactor, turnOffEmailMethod, notify } = require('./twoFactor').core;
 
 /** Write a user audit entry. Platform admins are logged with no lender so a
  * lender never sees platform staff activity. Values for names, email, phone
  * and the like are never stored: callers pass field names via changedFields. */
-async function auditUser(req, target, action, { before, after, changedFields } = {}) {
+async function auditUser(req, target, action, { before, after, changedFields, meta } = {}) {
   try {
     const lenderCompany = target.role === 'platform_admin' ? null : await companyLenderId(target.company);
     return await logAudit({
@@ -45,7 +47,8 @@ async function auditUser(req, target, action, { before, after, changedFields } =
       entityId: target._id,
       before,
       after,
-      changedFields
+      changedFields,
+      meta
     });
   } catch (error) {
     // Must never turn a successful request into a 500
@@ -626,7 +629,26 @@ router.put('/:id', requireAuth, async (req, res) => {
     }
 
     // Email update with validation
+    const oldEmail = user.email;
+    let emailChanged = false;
     if (email && email !== user.email) {
+      // Changing your own address needs your current password, so a stolen session can't redirect codes and reset links
+      if (req.user.id.toString() === id) {
+        if (!takeAttempt(user._id)) {
+          return res.status(429).json({
+            success: false,
+            code: 'TWO_FACTOR_LOCKED',
+            message: 'Too many attempts. Try again in 15 minutes.'
+          });
+        }
+        const withPassword = await User.findById(id).select('+password');
+        const supplied = req.body.currentPassword;
+        const ok = typeof supplied === 'string' && supplied.length > 0 && withPassword && (await withPassword.comparePassword(supplied));
+        if (!ok) {
+          return res.status(400).json({ success: false, code: 'PASSWORD_INCORRECT', message: 'Current password is required to change your email' });
+        }
+        refundAttempt(user._id);
+      }
       if (!validateEmail(email)) {
         return res.status(400).json({
           success: false,
@@ -642,6 +664,7 @@ router.put('/:id', requireAuth, async (req, res) => {
         });
       }
       user.email = email.toLowerCase();
+      emailChanged = true;
     }
 
     // Role update (admin only) — no caller may assign a role above their own level
@@ -655,6 +678,7 @@ router.put('/:id', requireAuth, async (req, res) => {
       }
       user.role = role;
     }
+    const becamePlatformAdmin = user.role === 'platform_admin' && before.role !== 'platform_admin';
 
     // Department update
     if (department !== undefined && (user.role === 'borrower' || user.role === 'employer_hr')) {
@@ -671,7 +695,24 @@ router.put('/:id', requireAuth, async (req, res) => {
       user.isActive = isActive;
     }
 
+    // D18: a new address ends the email method (and any pending code) before the change is saved, so
+    // codes never go to an address the user did not prove. A user becoming platform_admin loses it too (D16).
+    let emailMethodOff = null;
+    if (emailChanged || becamePlatformAdmin) {
+      emailMethodOff = (await turnOffEmailMethod(user)) ? (emailChanged ? 'email_changed' : 'role_changed') : null;
+    }
+
     await user.save();
+
+    if (emailMethodOff) {
+      await auditUser(req, user, 'user.two_factor_disabled', {
+        changedFields: [],
+        meta: { method: 'email', reason: emailMethodOff }
+      });
+      if (emailMethodOff === 'email_changed' && oldEmail) {
+        notify({ email: oldEmail }, emailTemplates.twoFactorEmailChanged(user));
+      }
+    }
 
     // Field names only for personal data: values never reach the log
     const after = snapshotUser(user);
@@ -690,7 +731,7 @@ router.put('/:id', requireAuth, async (req, res) => {
       success: true,
       message: 'User updated successfully',
       data: {
-        user: user.toJSON()
+        user: (emailMethodOff ? await User.findById(id) : user).toJSON()
       }
     });
 
@@ -820,6 +861,41 @@ router.patch('/:id/reset-password', requireAuth, authorize(['platform_admin', 'l
       message: 'Failed to reset password',
       error: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error'
     });
+  }
+});
+
+// @route   POST /api/users/:id/two-factor/reset
+// @desc    Clear a locked-out user's two-step sign-in (both methods, recovery codes, pending state).
+//          Platform admin or lender admin, within reach, and the target must be strictly junior.
+//          Ends the user's sessions. Does not touch the password. Nothing secret is returned.
+// @access  Private (platform_admin, lender_admin)
+router.post('/:id/two-factor/reset', requireAuth, authorize(['lender_admin']), async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    const user = await User.findById(id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    // Strictly junior: peers and seniors are refused, and so is oneself
+    const strictlyJunior = hasMinRole(req.user.role, user.role) && req.user.role !== user.role;
+    if (!strictlyJunior || !(await canTouchUser(req.user, user))) {
+      return res.status(403).json({ success: false, message: 'Access denied to this user' });
+    }
+    if (!(await resetAllTwoFactor(user._id))) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    await auditUser(req, user, 'user.two_factor_disabled', {
+      changedFields: [],
+      meta: { method: 'all', by: 'admin' }
+    });
+    notify(user, emailTemplates.twoFactorResetByAdmin(user));
+    res.json({ success: true, message: 'Two-step sign-in was reset for this user' });
+  } catch (error) {
+    console.error('Reset two-factor error:', error.message);
+    res.status(500).json({ success: false, message: 'Failed to reset two-step sign-in' });
   }
 });
 

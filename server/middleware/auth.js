@@ -31,6 +31,15 @@ function countingMethods(user) {
     return methods;
 }
 
+// Company switch values cached per company id for 60 seconds (successful lookups only, never errors).
+// PUT /companies/:id/security clears the entry, so a change takes effect at once on this process.
+const SECURITY_CACHE_MS = 60 * 1000;
+const securityCache = new Map();
+const clearTwoFactorCache = (companyId) => {
+    if (companyId === undefined) securityCache.clear();
+    else securityCache.delete(String(companyId));
+};
+
 /**
  * Whether policy requires two-factor for this user. Throws when the lender
  * company cannot be read (callers refuse); a missing company means required.
@@ -40,9 +49,14 @@ async function isTwoFactorRequired(user) {
     if (user.role === 'platform_admin') return true;
     if (!LENDER_STAFF.includes(user.role)) return false;
     if (!user.company) return true;
+    const key = String(user.company._id || user.company);
+    const hit = securityCache.get(key);
+    if (hit && hit.until > Date.now()) return hit.required;
     const company = await Company.findById(user.company).select('security.requireTwoFactor').lean();
-    if (!company) return true;
-    return !!(company.security && company.security.requireTwoFactor === true);
+    if (!company) return true; // not cached: a missing company stays closed and is looked up again
+    const required = !!(company.security && company.security.requireTwoFactor === true);
+    securityCache.set(key, { required, until: Date.now() + SECURITY_CACHE_MS });
+    return required;
 }
 
 // Paths a required-but-not-enrolled user can still reach: sign-in, enrolment and sign-out
@@ -219,5 +233,6 @@ module.exports = {
     authorizeCompany,
     hasMinRole,
     isTwoFactorRequired,
+    clearTwoFactorCache,
     countingTwoFactorMethods: countingMethods
 };

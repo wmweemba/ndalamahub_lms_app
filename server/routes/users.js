@@ -31,7 +31,20 @@ const {
   companyLenderId
 } = require('../utils/tenantScope');
 const { logAudit, snapshotUser, changedKeys } = require('../utils/auditLog');
-const { takeAttempt, refundAttempt, resetAllTwoFactor, turnOffEmailMethod, notify } = require('./twoFactor').core;
+const { takeAttempt, refundAttempt, resetAllTwoFactor, applyEmailOff, applyResetAll, notify } = require('./twoFactor').core;
+
+// Every :id on this router must be 24 hex characters. It is lowercased so the same user always has one
+// spelling: Mongoose accepts uppercase hex, and an uppercase id must never slip past a "this is me" check.
+router.param('id', (req, res, next, value) => {
+  if (typeof value !== 'string' || !/^[0-9a-fA-F]{24}$/.test(value)) {
+    return res.status(400).json({ success: false, message: 'Invalid user id' });
+  }
+  req.params.id = value.toLowerCase();
+  next();
+});
+
+/** True when the loaded user document is the signed-in user (compared as ObjectIds, never as raw strings). */
+const isSelf = (req, userDoc) => !!userDoc && String(userDoc._id) === String(req.user.id);
 
 /** Write a user audit entry. Platform admins are logged with no lender so a
  * lender never sees platform staff activity. Values for names, email, phone
@@ -165,7 +178,7 @@ router.get('/:id', requireAuth, async (req, res) => {
     const { id } = req.params;
 
     // Check if user is accessing their own profile or has admin rights
-    if (req.user.id.toString() !== id && 
+    if (String(req.user.id) !== id && 
         !hasMinRole(req.user.role, 'employer_admin')) {
       return res.status(403).json({
         success: false,
@@ -433,19 +446,19 @@ router.patch('/:id/status', requireAuth, authorizeMinRole('employer_hr'), async 
     const { id } = req.params;
     const { isActive } = req.body;
 
-    // Prevent self-deactivation
-    if (req.user.id.toString() === id && !isActive) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot deactivate your own account'
-      });
-    }
-
     const user = await User.findById(id);
     if (!user) {
       return res.status(404).json({
         success: false,
         message: 'User not found'
+      });
+    }
+
+    // Prevent self-deactivation
+    if (isSelf(req, user) && !isActive) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot deactivate your own account'
       });
     }
 
@@ -487,7 +500,7 @@ router.put('/:id/password', requireAuth, async (req, res) => {
     const { currentPassword, newPassword } = req.body;
 
     // Check if user is changing their own password or has admin rights
-    if (req.user.id.toString() !== id && 
+    if (String(req.user.id) !== id && 
         !hasMinRole(req.user.role, 'employer_admin')) {
       return res.status(403).json({
         success: false,
@@ -512,7 +525,7 @@ router.put('/:id/password', requireAuth, async (req, res) => {
     }
 
     // If changing own password, verify current password
-    if (req.user.id.toString() === id) {
+    if (isSelf(req, user)) {
       if (!currentPassword) {
         return res.status(400).json({
           success: false,
@@ -545,7 +558,7 @@ router.put('/:id/password', requireAuth, async (req, res) => {
     await user.save();
     // Own change: this device stays signed in. An admin changing someone else's
     // password leaves the admin's own session untouched.
-    if (req.user.id.toString() === id) req.session.sessionVersion = user.sessionVersion;
+    if (isSelf(req, user)) req.session.sessionVersion = user.sessionVersion;
     await auditUser(req, user, 'user.password_changed', { changedFields: [] });
 
     res.json({
@@ -581,7 +594,7 @@ router.put('/:id', requireAuth, async (req, res) => {
     } = req.body;
 
     // Check if user is updating their own profile or has admin rights
-    if (req.user.id.toString() !== id && 
+    if (String(req.user.id) !== id && 
         !hasMinRole(req.user.role, 'employer_admin')) {
       return res.status(403).json({
         success: false,
@@ -633,7 +646,7 @@ router.put('/:id', requireAuth, async (req, res) => {
     let emailChanged = false;
     if (email && email !== user.email) {
       // Changing your own address needs your current password, so a stolen session can't redirect codes and reset links
-      if (req.user.id.toString() === id) {
+      if (isSelf(req, user)) {
         if (!takeAttempt(user._id)) {
           return res.status(429).json({
             success: false,
@@ -695,15 +708,34 @@ router.put('/:id', requireAuth, async (req, res) => {
       user.isActive = isActive;
     }
 
-    // D18: a new address ends the email method (and any pending code) before the change is saved, so
-    // codes never go to an address the user did not prove. A user becoming platform_admin loses it too (D16).
+    // D18: a new address ends the email method (and any pending code) in the same write as the address, so a
+    // failed save leaves both unchanged and no code can be enrolled for the old address in between. A user
+    // becoming platform_admin loses the email method too (D16); a user becoming borrower loses every method.
+    const becameBorrower = user.role === 'borrower' && before.role !== 'borrower';
     let emailMethodOff = null;
-    if (emailChanged || becamePlatformAdmin) {
-      emailMethodOff = (await turnOffEmailMethod(user)) ? (emailChanged ? 'email_changed' : 'role_changed') : null;
+    let allMethodsReset = false;
+    if (becameBorrower) {
+      allMethodsReset = applyResetAll(user);
+    } else if (emailChanged || becamePlatformAdmin) {
+      emailMethodOff = applyEmailOff(user) ? (emailChanged ? 'email_changed' : 'role_changed') : null;
     }
 
-    await user.save();
+    try {
+      await user.save();
+    } catch (error) {
+      if (error && error.code === 11000) {
+        return res.status(400).json({ success: false, message: 'User with this email already exists' });
+      }
+      throw error;
+    }
 
+    // Audit and notify only after the save has succeeded
+    if (allMethodsReset) {
+      await auditUser(req, user, 'user.two_factor_reset', {
+        changedFields: [],
+        meta: { method: 'all', reason: 'role_changed' }
+      });
+    }
     if (emailMethodOff) {
       await auditUser(req, user, 'user.two_factor_disabled', {
         changedFields: [],
@@ -731,7 +763,7 @@ router.put('/:id', requireAuth, async (req, res) => {
       success: true,
       message: 'User updated successfully',
       data: {
-        user: (emailMethodOff ? await User.findById(id) : user).toJSON()
+        user: ((emailMethodOff || allMethodsReset) ? await User.findById(id) : user).toJSON()
       }
     });
 
@@ -819,19 +851,19 @@ router.patch('/:id/reset-password', requireAuth, authorize(['platform_admin', 'l
       });
     }
 
-    // Prevent resetting own password this way
-    if (req.user.id.toString() === id) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot reset your own password through admin function. Use change password instead.'
-      });
-    }
-
     const user = await User.findById(id);
     if (!user) {
       return res.status(404).json({
         success: false,
         message: 'User not found'
+      });
+    }
+
+    // Prevent resetting own password this way
+    if (isSelf(req, user)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot reset your own password through admin function. Use change password instead.'
       });
     }
 
@@ -887,7 +919,7 @@ router.post('/:id/two-factor/reset', requireAuth, authorize(['lender_admin']), a
     if (!(await resetAllTwoFactor(user._id))) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
-    await auditUser(req, user, 'user.two_factor_disabled', {
+    await auditUser(req, user, 'user.two_factor_reset', {
       changedFields: [],
       meta: { method: 'all', by: 'admin' }
     });
@@ -906,19 +938,19 @@ router.delete('/:id', requireAuth, authorizeMinRole('employer_hr'), async (req, 
   try {
     const { id } = req.params;
 
-    // Prevent self-deletion
-    if (req.user.id.toString() === id) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot delete your own account'
-      });
-    }
-
     const user = await User.findById(id);
     if (!user) {
       return res.status(404).json({
         success: false,
         message: 'User not found'
+      });
+    }
+
+    // Prevent self-deletion
+    if (isSelf(req, user)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot delete your own account'
       });
     }
 

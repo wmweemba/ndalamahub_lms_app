@@ -2,7 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const router = express.Router();
 const Company = require('../models/Company');
-const { requireAuth, authorize, authorizeRole, authorizeMinRole } = require('../middleware/auth');
+const { requireAuth, authorize, authorizeRole, authorizeMinRole, clearTwoFactorCache } = require('../middleware/auth');
 const { buildLenderAdminCompanyUpdate } = require('../utils/companyUpdateAllowlist');
 const { isPlatformAdmin, idsEqual, companyScopeFilter, canReadCompany, canEditLenderSettings } = require('../utils/tenantScope');
 const { logAudit, snapshotLendingRules } = require('../utils/auditLog');
@@ -194,6 +194,7 @@ router.put('/:id/security', requireAuth, async (req, res) => {
             { $set: { 'security.requireTwoFactor': value } },
             { returnDocument: 'after' }
         ).select('security');
+        clearTwoFactorCache(company._id);
         const after = { requireTwoFactor: !!(updated.security && updated.security.requireTwoFactor) };
         if (before.requireTwoFactor !== after.requireTwoFactor) {
             await logAudit({

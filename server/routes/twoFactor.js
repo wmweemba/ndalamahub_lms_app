@@ -423,6 +423,44 @@ async function turnOffEmailMethod(user) {
   return wasOn;
 }
 
+/**
+ * Same changes as turnOffEmailMethod, applied to a loaded User document instead of written at once,
+ * so the caller's own save() makes them in the same write as its other changes (D18: one write).
+ * Also clears any pending email code. Returns true when the method had been on.
+ */
+function applyEmailOff(user) {
+  const tf = user.twoFactor || {};
+  const wasOn = !!(tf.email && tf.email.enabled);
+  ['codeHash', 'codePurpose', 'codeExpiresAt', 'codeAttempts'].forEach((k) => user.set(`twoFactor.email.${k}`, undefined));
+  if (wasOn) {
+    user.set('twoFactor.email.enabled', false);
+    user.set('twoFactor.email.enabledAt', undefined);
+    if (tf.app && tf.app.enabled) {
+      user.set('twoFactor.enabled', true);
+      user.set('twoFactor.preferredMethod', 'app');
+    } else {
+      user.set('twoFactor.enabled', false);
+      user.set('twoFactor.recoveryCodes', []);
+      user.set('twoFactor.preferredMethod', undefined);
+    }
+  }
+  return wasOn;
+}
+
+/** Clear every two-factor method on a loaded User document (saved by the caller). Returns true if anything was on. */
+function applyResetAll(user) {
+  const tf = user.twoFactor || {};
+  const wasOn = !!(tf.enabled || (tf.app && tf.app.enabled) || (tf.email && tf.email.enabled));
+  user.set('twoFactor.enabled', false);
+  user.set('twoFactor.app.enabled', false);
+  user.set('twoFactor.email.enabled', false);
+  user.set('twoFactor.recoveryCodes', []);
+  ['preferredMethod', 'app.secret', 'app.pendingSecret', 'app.pendingAt', 'app.lastUsedStep', 'app.enabledAt',
+    'email.codeHash', 'email.codePurpose', 'email.codeExpiresAt', 'email.codeAttempts', 'email.enabledAt']
+    .forEach((k) => user.set(`twoFactor.${k}`, undefined));
+  return wasOn;
+}
+
 const guard = [requireAuth, staffOnly];
 
 // @route GET /api/auth/two-factor/status
@@ -605,30 +643,50 @@ router.post('/disable', ...guard, needsKey, limited, async (req, res) => {
     if (!used) return wrongCode(res);
 
     const otherMethod = method === 'app' ? 'email' : 'app';
-    const otherOn = !!tf[otherMethod].enabled;
-    const set = { [`twoFactor.${method}.enabled`]: false };
-    const unset = method === 'app'
-      ? {
-          'twoFactor.app.secret': '', 'twoFactor.app.pendingSecret': '', 'twoFactor.app.pendingAt': '',
-          'twoFactor.app.lastUsedStep': '', 'twoFactor.app.enabledAt': ''
-        }
-      : {
-          'twoFactor.email.codeHash': '', 'twoFactor.email.codePurpose': '', 'twoFactor.email.codeExpiresAt': '',
-          'twoFactor.email.codeAttempts': '', 'twoFactor.email.enabledAt': ''
-        };
-    if (otherOn) {
-      set['twoFactor.enabled'] = true;
-      set['twoFactor.preferredMethod'] = otherMethod;
-    } else {
-      set['twoFactor.enabled'] = false;
-      set['twoFactor.recoveryCodes'] = [];
-      unset['twoFactor.preferredMethod'] = '';
+    const buildChange = (otherOn) => {
+      const set = { [`twoFactor.${method}.enabled`]: false };
+      const unset = method === 'app'
+        ? {
+            'twoFactor.app.secret': '', 'twoFactor.app.pendingSecret': '', 'twoFactor.app.pendingAt': '',
+            'twoFactor.app.lastUsedStep': '', 'twoFactor.app.enabledAt': ''
+          }
+        : {
+            'twoFactor.email.codeHash': '', 'twoFactor.email.codePurpose': '', 'twoFactor.email.codeExpiresAt': '',
+            'twoFactor.email.codeAttempts': '', 'twoFactor.email.enabledAt': ''
+          };
+      if (otherOn) {
+        set['twoFactor.enabled'] = true;
+        set['twoFactor.preferredMethod'] = otherMethod;
+      } else {
+        set['twoFactor.enabled'] = false;
+        set['twoFactor.recoveryCodes'] = [];
+        unset['twoFactor.preferredMethod'] = '';
+      }
+      const filter = { _id: user._id, [`twoFactor.${method}.enabled`]: true };
+      // The other method must still be on at write time, so two parallel disables can't both pass the check above
+      if (otherOn) filter[`twoFactor.${otherMethod}.enabled`] = true;
+      return { filter, update: { $set: set, $unset: unset } };
+    };
+    let otherOn = !!tf[otherMethod].enabled;
+    let change = buildChange(otherOn);
+    let res2 = await User.updateOne(change.filter, change.update);
+    if (res2.modifiedCount !== 1) {
+      const fresh = await User.findById(user._id);
+      if (!fresh || !fresh.twoFactor[method].enabled) return res.status(400).json({ message: 'That method is not on' });
+      let stillRequired;
+      try { stillRequired = await isTwoFactorRequired(fresh); } catch (e) { stillRequired = true; } // fails closed
+      if (stillRequired && countingTwoFactorMethods(fresh).filter((m) => m !== method).length === 0) {
+        return res.status(403).json({
+          code: 'TWO_FACTOR_REQUIRED',
+          message: 'Two-step sign-in is required for your account, so your last method cannot be turned off.'
+        });
+      }
+      // Not required: the other method went off in between, so this one is now the last. Write again on fresh state.
+      otherOn = !!fresh.twoFactor[otherMethod].enabled;
+      change = buildChange(otherOn);
+      res2 = await User.updateOne(change.filter, change.update);
+      if (res2.modifiedCount !== 1) return res.status(400).json({ message: 'Try again' });
     }
-    const res2 = await User.updateOne(
-      { _id: user._id, [`twoFactor.${method}.enabled`]: true },
-      { $set: set, $unset: unset }
-    );
-    if (res2.modifiedCount !== 1) return res.status(400).json({ message: 'That method is not on' });
     if (used.used === 'recovery') await afterRecoveryUse(req, user, used.codesLeft);
     await auditSelf(req, user, 'user.two_factor_disabled', { method });
     notify(user, emailTemplates.twoFactorMethodChanged(user, method, 'disabled'));
@@ -687,5 +745,7 @@ module.exports.core = {
   notifyFailedSecondStep,
   resetAllTwoFactor,
   turnOffEmailMethod,
+  applyEmailOff,
+  applyResetAll,
   notify
 };

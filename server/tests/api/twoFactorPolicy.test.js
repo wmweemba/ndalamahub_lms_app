@@ -16,6 +16,7 @@ const Company = require('../../models/Company');
 const AuditLog = require('../../models/AuditLog');
 const { sendEmail } = require('../../utils/email');
 const totp = require('../../utils/totp');
+const { clearTwoFactorCache } = require('../../middleware/auth');
 
 const BASE = '/api/auth';
 const TF = `${BASE}/two-factor`;
@@ -35,8 +36,10 @@ describe('Two-factor policy, admin reset and email change (B4)', () => {
     n += 1;
     return createUser({ username: `pol${n}`, role, company: fx.lenderA._id, ...extra });
   };
-  const setSwitch = (on) =>
-    Company.collection.updateOne({ _id: fx.lenderA._id }, { $set: { 'security.requireTwoFactor': on } });
+  const setSwitch = (on) => {
+    clearTwoFactorCache(); // the policy lookup is cached for 60 seconds; direct writes bypass the route that clears it
+    return Company.collection.updateOne({ _id: fx.lenderA._id }, { $set: { 'security.requireTwoFactor': on } });
+  };
 
   const login = async (user) => {
     const agent = request.agent(app);
@@ -165,6 +168,7 @@ describe('Two-factor policy, admin reset and email change (B4)', () => {
       await setSwitch(true);
       process.env.TWO_FACTOR_ENFORCED = 'true';
       const agent = await login(await newUser());
+      clearTwoFactorCache();
       jest.spyOn(Company, 'findById').mockImplementationOnce(() => ({
         select: () => ({ lean: () => Promise.reject(new Error('db down')) })
       }));
@@ -284,7 +288,7 @@ describe('Two-factor policy, admin reset and email change (B4)', () => {
       expect(after.sessionVersion).toBe(before.sessionVersion + 1);
       expect(after.password).toBe(before.password);
       expect((await get(agent, `${BASE}/me`)).status).toBe(401);
-      const row = await AuditLog.findOne({ entityId: user._id, source: 'system', action: 'user.two_factor_disabled' });
+      const row = await AuditLog.findOne({ entityId: user._id, source: 'system', action: 'user.two_factor_reset' });
       expect(row).toBeTruthy();
       expect(row.meta).toEqual({ method: 'all', by: 'system' });
       expect(row.performedBy).toBeNull();
@@ -365,7 +369,7 @@ describe('Two-factor policy, admin reset and email change (B4)', () => {
       expect(after.password).toBe(before.password);
 
       expect((await get(agent, `${BASE}/me`)).status).toBe(401);
-      const row = await AuditLog.findOne({ entityId: user._id, action: 'user.two_factor_disabled', 'meta.by': 'admin' });
+      const row = await AuditLog.findOne({ entityId: user._id, action: 'user.two_factor_reset', 'meta.by': 'admin' });
       expect(row).toBeTruthy();
       expect(row.meta).toEqual({ method: 'all', by: 'admin' });
       expect(row.performedBy.toString()).toBe(fx.lenderAdminA._id.toString());
@@ -404,10 +408,10 @@ describe('Two-factor policy, admin reset and email change (B4)', () => {
       expect((await reset(adminHeader, fx.employerAdminA)).status).toBe(200);
     });
 
-    it('returns 404 for an unknown or malformed id', async () => {
+    it('returns 400 for a malformed id and 404 for an unknown one', async () => {
       const header = await authHeader(fx.lenderAdminA);
       const bad = await request(app).post('/api/users/not-an-id/two-factor/reset').set('X-Forwarded-For', nextIp()).set(header).send({});
-      expect(bad.status).toBe(404);
+      expect(bad.status).toBe(400);
       const missing = await request(app).post('/api/users/64b000000000000000000000/two-factor/reset').set('X-Forwarded-For', nextIp()).set(header).send({});
       expect(missing.status).toBe(404);
     });
@@ -543,6 +547,168 @@ describe('Two-factor policy, admin reset and email change (B4)', () => {
       const after = await User.findById(user._id);
       expect(after.twoFactor.email.enabled).toBe(false);
       expect(after.twoFactor.app.enabled).toBe(true);
+    });
+  });
+
+  describe('after the B4 security review', () => {
+    const adminPut = async (target, body, who = fx.lenderAdminA) =>
+      request(app).put(`/api/users/${target._id}`).set('X-Forwarded-For', nextIp()).set(await authHeader(who)).send(body);
+
+    it('a failed save leaves the email address and the email method as they were, with no audit or notice', async () => {
+      const user = await newUser();
+      await enrolApp(user);
+      await seedEmailOn(user);
+      const oldAddress = user.email;
+      jest.spyOn(User.prototype, 'save').mockRejectedValueOnce(new Error('write failed'));
+      const res = await adminPut(user, { email: 'neverlands@example.com' });
+      expect(res.status).toBe(500);
+      jest.restoreAllMocks();
+      const after = await User.findById(user._id);
+      expect(after.email).toBe(oldAddress);
+      expect(after.twoFactor.email.enabled).toBe(true);
+      expect(await AuditLog.countDocuments({ entityId: user._id, action: 'user.two_factor_disabled' })).toBe(0);
+      expect(emailsTo(oldAddress).filter((m) => m.subject.includes('email address'))).toHaveLength(0);
+    });
+
+    it('a duplicate address is refused and leaves the email method on', async () => {
+      const user = await newUser();
+      const other = await newUser();
+      await seedEmailOn(user);
+      const res = await adminPut(user, { email: other.email });
+      expect(res.status).toBe(400);
+      expect((await User.findById(user._id)).twoFactor.email.enabled).toBe(true);
+    });
+
+    it('two parallel disables with both methods on cannot both succeed when required', async () => {
+      await setSwitch(true);
+      process.env.TWO_FACTOR_ENFORCED = 'true';
+      const user = await newUser();
+      const { agent: a1 } = await enrolApp(user);
+      await seedEmailOn(user);
+      const a2 = await login(user);
+      const [r1, r2] = await Promise.all([
+        post(a1, `${TF}/disable`, { password: PASSWORD, method: 'app', code: 'x' }),
+        post(a2, `${TF}/disable`, { password: PASSWORD, method: 'email', code: 'x' })
+      ]);
+      // Codes are wrong here, so neither may change anything; the real race is covered below with valid recovery codes
+      expect([r1.status, r2.status]).not.toContain(200);
+      const after = await User.findById(user._id);
+      expect(after.twoFactor.app.enabled).toBe(true);
+      expect(after.twoFactor.email.enabled).toBe(true);
+    });
+
+    it('with valid codes, parallel disables of the two methods leave one on for a required user', async () => {
+      await setSwitch(true);
+      process.env.TWO_FACTOR_ENFORCED = 'true';
+      const user = await newUser();
+      const { agent: a1, recoveryCodes } = await enrolApp(user);
+      const a2 = a1; // same session, two requests at once
+      await seedEmailOn(user);
+      const [r1, r2] = await Promise.all([
+        post(a1, `${TF}/disable`, { password: PASSWORD, method: 'app', code: recoveryCodes[0] }),
+        post(a2, `${TF}/disable`, { password: PASSWORD, method: 'email', code: recoveryCodes[1] })
+      ]);
+      const statuses = [r1.status, r2.status].sort();
+      expect(statuses).toEqual([200, 403]);
+      const after = await User.findById(user._id);
+      expect(after.twoFactor.enabled).toBe(true);
+      expect([after.twoFactor.app.enabled, after.twoFactor.email.enabled].filter(Boolean)).toHaveLength(1);
+      const refused = [r1, r2].find((r) => r.status === 403);
+      expect(refused.body.code).toBe('TWO_FACTOR_REQUIRED');
+    });
+
+    it('caches the company switch for 60 seconds and clears it when the switch is changed', async () => {
+      await setSwitch(false);
+      process.env.TWO_FACTOR_ENFORCED = 'true';
+      const user = await newUser();
+      const agent = await login(user);
+      expect((await get(agent, '/api/loans')).status).toBe(200); // looked up and cached as not required
+      // Direct write bypasses the route: the cached value is still served
+      await Company.collection.updateOne({ _id: fx.lenderA._id }, { $set: { 'security.requireTwoFactor': true } });
+      expect((await get(agent, '/api/loans')).status).toBe(200);
+      // Changing the switch through the route clears the entry at once
+      const platform = await authHeader(fx.platformAdmin);
+      const spy = jest.spyOn(Company, 'findById');
+      process.env.TWO_FACTOR_ENFORCED = 'false'; // the cached platform_admin cookie is not enrolled
+      const on = await request(app).put(`/api/companies/${fx.lenderA._id}/security`).set(platform).send({ requireTwoFactor: false });
+      expect(on.status).toBe(200);
+      const off = await request(app).put(`/api/companies/${fx.lenderA._id}/security`).set(platform).send({ requireTwoFactor: true });
+      expect(off.status).toBe(200);
+      process.env.TWO_FACTOR_ENFORCED = 'true';
+      spy.mockClear();
+      expect((await get(agent, '/api/loans')).body.code).toBe('TWO_FACTOR_SETUP_REQUIRED');
+      expect(spy).toHaveBeenCalled();
+    });
+
+    it('does not cache a failed lookup', async () => {
+      await setSwitch(true);
+      process.env.TWO_FACTOR_ENFORCED = 'true';
+      const agent = await login(await newUser());
+      clearTwoFactorCache();
+      jest.spyOn(Company, 'findById').mockImplementationOnce(() => ({
+        select: () => ({ lean: () => Promise.reject(new Error('db down')) })
+      }));
+      expect((await get(agent, '/api/loans')).status).toBe(503);
+      expect((await get(agent, '/api/loans')).body.code).toBe('TWO_FACTOR_SETUP_REQUIRED');
+    });
+
+    it('changing a user to borrower clears every method, the recovery codes and pending state, and audits a reset', async () => {
+      const user = await newUser('lender_officer', { nrc: '998877/66/5' });
+      await User.updateOne({ _id: user._id }, { $set: { nrc: '998877/66/5' } });
+      await enrolApp(user);
+      await seedEmailOn(user);
+      await User.updateOne({ _id: user._id }, { $set: { 'twoFactor.email.codeHash': 'h', 'twoFactor.email.codePurpose': 'manage', 'twoFactor.email.codeExpiresAt': new Date(Date.now() + 60000) } });
+      const res = await adminPut(user, { role: 'borrower' });
+      expect(res.status).toBe(200);
+      const after = await User.findById(user._id).select('+twoFactor.recoveryCodes +twoFactor.app.secret +twoFactor.email.codeHash');
+      expect(after.role).toBe('borrower');
+      expect(after.twoFactor.enabled).toBe(false);
+      expect(after.twoFactor.app.enabled).toBe(false);
+      expect(after.twoFactor.email.enabled).toBe(false);
+      expect(after.twoFactor.app.secret).toBeUndefined();
+      expect(after.twoFactor.email.codeHash).toBeUndefined();
+      expect(after.twoFactor.recoveryCodes).toHaveLength(0);
+      const row = await AuditLog.findOne({ entityId: user._id, action: 'user.two_factor_reset', 'meta.reason': 'role_changed' });
+      expect(row).toBeTruthy();
+      expect(row.meta).toEqual({ method: 'all', reason: 'role_changed' });
+    });
+
+    it('refuses odd path spellings for a required, unenrolled user', async () => {
+      await setSwitch(true);
+      process.env.TWO_FACTOR_ENFORCED = 'true';
+      const agent = await login(await newUser());
+      const code = async (url) => (await get(agent, url)).body.code;
+      expect(await code('/API/loans')).toBe('TWO_FACTOR_SETUP_REQUIRED');
+      expect(await code('/api/authx')).toBe('TWO_FACTOR_SETUP_REQUIRED');
+      // Stays under /api/public as far as Express is concerned, so it never reaches the loans router
+      const dots = await get(agent, '/api/public/../loans');
+      expect(dots.status).toBe(404);
+      expect(dots.body.data).toBeUndefined();
+      expect((await get(agent, '/api/health/')).status).not.toBe(403);
+      expect(await code('/api/health/')).not.toBe('TWO_FACTOR_SETUP_REQUIRED');
+    });
+
+    it('an employer_admin changing their own email needs the current password', async () => {
+      const user = await createUser({ username: 'poleadm', role: 'employer_admin', company: fx.employerA._id });
+      const agent = await login(user);
+      const none = await put(agent, `/api/users/${user._id}`, { email: 'empmove@example.com' });
+      expect(none.status).toBe(400);
+      expect(none.body.code).toBe('PASSWORD_INCORRECT');
+      expect((await User.findById(user._id)).email).toBe(user.email);
+      const ok = await put(agent, `/api/users/${user._id}`, { email: 'empmove@example.com', currentPassword: PASSWORD });
+      expect(ok.status).toBe(200);
+    });
+
+    it('a platform_admin changing another platform_admin email follows the seniority rule and leaves the app method on', async () => {
+      const target = await newUser('platform_admin');
+      await enrolApp(target);
+      const before = (await User.findById(target._id)).email;
+      const res = await adminPut(target, { email: 'padmove@example.com' }, fx.platformAdmin);
+      const after = await User.findById(target._id);
+      expect(after.twoFactor.app.enabled).toBe(true);
+      if (res.status === 200) expect(after.email).toBe('padmove@example.com');
+      else expect(after.email).toBe(before);
+      expect(res.status).toBe(200);
     });
   });
 });

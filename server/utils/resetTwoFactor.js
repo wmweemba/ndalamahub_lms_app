@@ -45,7 +45,7 @@ async function resetTwoFactorForUsername(username, { confirm = false } = {}) {
     performedBy: null,
     performedByRole: 'system',
     lenderCompany: null,
-    action: 'user.two_factor_disabled',
+    action: 'user.two_factor_reset',
     entityType: 'user',
     entityId: user._id,
     changedFields: [],

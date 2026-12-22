@@ -5,6 +5,8 @@ const Company = require('../../models/Company');
 const User = require('../../models/User');
 const db = require('../helpers/db');
 const { seedTwoTenants, PASSWORD } = require('../helpers/fixtures');
+// Passwords set through the API must meet the 12-character rule; the fixture is shorter.
+const NEW_PASSWORD = 'Borrower-Pass-1!';
 const { authHeader } = require('../helpers/tokens');
 
 describe('Phase 19 — borrower identity (NRC-first, email-optional)', () => {
@@ -44,7 +46,7 @@ describe('Phase 19 — borrower identity (NRC-first, email-optional)', () => {
       .set(await authHeader(admin))
       .send({
         firstName: 'No', lastName: 'Nrc', username: `nonrc${Date.now()}`,
-        phone: '+260970000030', password: PASSWORD,
+        phone: '+260970000030', password: NEW_PASSWORD,
         role: 'borrower', company: directLender._id.toString()
       });
     expect(res.status).toBe(400);
@@ -57,7 +59,7 @@ describe('Phase 19 — borrower identity (NRC-first, email-optional)', () => {
       .set(await authHeader(admin))
       .send({
         firstName: 'No', lastName: 'Email', username: `noemail${Date.now()}`,
-        phone: '+260970000031', password: PASSWORD,
+        phone: '+260970000031', password: NEW_PASSWORD,
         role: 'borrower', company: directLender._id.toString(),
         nrc: '222222/10/1'
       });
@@ -73,7 +75,7 @@ describe('Phase 19 — borrower identity (NRC-first, email-optional)', () => {
       .set(await authHeader(admin))
       .send({
         firstName: 'First', lastName: 'Nrc', username: `dupnrc1${Date.now()}`,
-        phone: '+260970000032', password: PASSWORD,
+        phone: '+260970000032', password: NEW_PASSWORD,
         role: 'borrower', company: directLender._id.toString(), nrc
       });
     expect(first.status).toBe(201);
@@ -83,7 +85,7 @@ describe('Phase 19 — borrower identity (NRC-first, email-optional)', () => {
       .set(await authHeader(admin))
       .send({
         firstName: 'Second', lastName: 'Nrc', username: `dupnrc2${Date.now()}`,
-        phone: '+260970000033', password: PASSWORD,
+        phone: '+260970000033', password: NEW_PASSWORD,
         role: 'borrower', company: directLender._id.toString(), nrc
       });
     expect(second.status).toBe(400);
@@ -97,7 +99,7 @@ describe('Phase 19 — borrower identity (NRC-first, email-optional)', () => {
       .set(await authHeader(admin1))
       .send({
         firstName: 'Same', lastName: 'NrcA', username: `samenrca${Date.now()}`,
-        phone: '+260970000034', password: PASSWORD,
+        phone: '+260970000034', password: NEW_PASSWORD,
         role: 'borrower', company: directLender._id.toString(), nrc
       });
     expect(res1.status).toBe(201);
@@ -107,7 +109,7 @@ describe('Phase 19 — borrower identity (NRC-first, email-optional)', () => {
       .set(await authHeader(fx.employerAdminA))
       .send({
         firstName: 'Same', lastName: 'NrcB', username: `samenrcb${Date.now()}`,
-        email: `samenrcb${Date.now()}@example.com`, phone: '+260970000035', password: PASSWORD,
+        email: `samenrcb${Date.now()}@example.com`, phone: '+260970000035', password: NEW_PASSWORD,
         role: 'borrower', company: fx.employerA._id.toString(), department: 'Ops', nrc
       });
     expect(res2.status).toBe(201);
@@ -119,7 +121,7 @@ describe('Phase 19 — borrower identity (NRC-first, email-optional)', () => {
       .set(await authHeader(fx.employerAdminA))
       .send({
         firstName: 'No', lastName: 'Email', username: `staffnoemail${Date.now()}`,
-        phone: '+260970000036', password: PASSWORD,
+        phone: '+260970000036', password: NEW_PASSWORD,
         role: 'employer_hr', company: fx.employerA._id.toString(), department: 'HR'
       });
     expect(res.status).toBe(400);
@@ -133,14 +135,14 @@ describe('Phase 19 — borrower identity (NRC-first, email-optional)', () => {
       .set(await authHeader(admin))
       .send({
         firstName: 'Login', lastName: 'NoEmail', username,
-        phone: '+260970000037', password: PASSWORD,
+        phone: '+260970000037', password: NEW_PASSWORD,
         role: 'borrower', company: directLender._id.toString(), nrc: '555555/10/1'
       });
     expect(createRes.status).toBe(201);
 
     const loginRes = await request(app)
       .post('/api/auth/login')
-      .send({ username, password: PASSWORD });
+      .send({ username, password: NEW_PASSWORD });
     expect(loginRes.status).toBe(200);
   });
 
@@ -152,7 +154,7 @@ describe('Phase 19 — borrower identity (NRC-first, email-optional)', () => {
         .set(await authHeader(admin))
         .send({
           firstName: 'Direct', lastName: 'Walkin', username: `walkin${Date.now()}`,
-          phone: '+260970000038', password: PASSWORD,
+          phone: '+260970000038', password: NEW_PASSWORD,
           role: 'borrower', company: directLender._id.toString(), nrc: '666666/10/1'
         });
       expect(res.status).toBe(201);
@@ -169,7 +171,7 @@ describe('Phase 19 — borrower identity (NRC-first, email-optional)', () => {
         .set(await authHeader(officer))
         .send({
           firstName: 'Walkin', lastName: 'ByOfficer', username: `walkinofficer${Date.now()}`,
-          phone: '+260970000040', password: PASSWORD,
+          phone: '+260970000040', password: NEW_PASSWORD,
           role: 'borrower', company: directLender._id.toString(), nrc: '777777/10/1'
         });
       expect(res.status).toBe(201);
@@ -181,7 +183,7 @@ describe('Phase 19 — borrower identity (NRC-first, email-optional)', () => {
         .set(await authHeader(fx.lenderAdminA))
         .send({
           firstName: 'Bad', lastName: 'Direct', username: `baddirect${Date.now()}`,
-          phone: '+260970000041', password: PASSWORD,
+          phone: '+260970000041', password: NEW_PASSWORD,
           role: 'borrower', company: employerLender._id.toString(), nrc: '888888/10/1'
         });
       expect(res.status).toBe(403);

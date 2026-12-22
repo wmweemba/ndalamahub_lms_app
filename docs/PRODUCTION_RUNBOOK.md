@@ -42,6 +42,7 @@ This is the operational reference for the live Manifi production environment —
 - `CROSS_SITE_COOKIE` — **must stay unset in production.** This flag exists only for the dev Render/Netlify cross-domain cookie workaround (Phase 27); setting it in production would change the session cookie's `SameSite`/`Secure` behavior unnecessarily, since Coolify's client+API share a parent domain already.
 - Email (Resend, optional — mail silently no-ops if unset): `RESEND_API_KEY`, `FROM_EMAIL`, `FROM_NAME`
 - Owner alerts (optional, silently no-op if unset): `OWNER_ALERT_EMAIL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
+- Two-step sign-in: `TWO_FACTOR_ENC_KEY`, `TWO_FACTOR_ENFORCED` (see "Two-step sign-in" in section 7)
 
 **Client** (static build service):
 - `VITE_API_URL` — must be `https://api.ndalamahub.nxhub.online/api` (with the `/api` suffix — every client call site assumes it's part of the base URL). `VITE_*` vars are baked in at build time; changing this requires a fresh deploy, not just an env var edit.
@@ -136,6 +137,23 @@ Admin-mediated recovery is still the fallback, and the only option for users wit
 1. Any `lender_admin` (or `platform_admin`) for that tenant logs into NdalamaHub → **Settings → User Management** → find the user → **Reset password** (sets a new password directly, no email needed).
 2. If literally no admin for that tenant can log in either, `platform_admin` (William) can do the same from his own account — platform admins can reach every tenant's User Management.
 3. If even that's unavailable (e.g. a fresh env with no browser access), fall back to `resetAdminPassword.js` (§5) from a server shell.
+
+### Two-step sign-in (authenticator app or email code)
+**Key.** Generate once with `openssl rand -base64 32` and set it as `TWO_FACTOR_ENC_KEY` on the server service in Coolify. **Back it up outside Coolify** (password manager or other offline store) and never commit it. It encrypts authenticator secrets and keys the email-code hashes. If it is lost or changed, every authenticator enrolment stops working and each user must be reset and set up again; recovery codes still work. It must move with any hosting change. Without the key, enrolled users get a 503 at sign-in and no one can enrol.
+
+**Rollout order.**
+1. Deploy with `TWO_FACTOR_ENFORCED` unset. Nothing is forced; anyone may enrol from their account security card.
+2. Platform admins enrol the authenticator app and save their recovery codes. Platform admins must use the app; email codes do not count for them.
+3. Set `TWO_FACTOR_ENFORCED=true` and redeploy. Platform admins without the app are now sent to setup. Unsetting it again is the rollback switch.
+4. Turn on a lender's switch (platform admin only, in that lender's settings) only after telling that lender's staff. Their `lender_admin` and `lender_officer` users are then forced to set up at next sign-in. Employer roles and borrowers are never affected.
+
+**Lost phone, lender staff.** A `lender_admin` or `platform_admin` uses the admin reset button on the user in User Management. It clears both methods and the recovery codes and signs the user out everywhere, but does not change the password. The user should re-enrol at once. Consider resetting their password at the same time, because whoever knows the password can enrol first. Admins can reset only users strictly junior to them.
+
+**Lost phone, platform admin.** From a shell in the server container: `RESET_USERNAME=<name> CONFIRM=yes pnpm reset:two-factor`. Without `CONFIRM=yes` it is a dry run that only reports. It writes a system audit entry. The user then sets up again at next sign-in.
+
+**Email unavailable.** An email code needs a working address and Resend configured. If sending fails, sign-in reports email as unavailable and offers the app or a recovery code. Without Resend the email method cannot be turned on. A user with no app and no recovery codes who cannot receive email needs an admin reset.
+
+**Single instance only.** The attempt and send limits are in memory, and the per-lender switch is cached for 60 seconds per process. Running more than one server instance weakens the limits and delays a switch change; fix that before scaling out.
 
 ### A lender's account shows "locked" (subscription gate)
 This is a different lock — the tenant's subscription status, not a user credential. `platform_admin` → **Settings → Billing** (`SubscriptionManagement.jsx`) → find the lender → **Record payment** (amount, method, reference, and `periodMonths` — or a custom end date). The server works out the new period end and reactivates the lender. Use **Adjust** only for suspensions, cancellations and corrections. To see why a lender's access changed, open **View history → Changes** for that lender.

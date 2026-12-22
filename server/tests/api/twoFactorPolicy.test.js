@@ -186,10 +186,116 @@ describe('Two-factor policy, admin reset and email change (B4)', () => {
 
     it('lender_admin cannot set the lender switch through any company route', async () => {
       const admin = await authHeader(fx.lenderAdminA);
-      await request(app).put(`/api/companies/${fx.lenderA._id}`).set(admin).send({ security: { requireTwoFactor: true } });
-      await request(app).put(`/api/companies/${fx.lenderA._id}/security`).set(admin).send({ requireTwoFactor: true });
-      const raw = await Company.collection.findOne({ _id: fx.lenderA._id });
-      expect(raw.security && raw.security.requireTwoFactor).not.toBe(true);
+      const viaSecurity = await request(app).put(`/api/companies/${fx.lenderA._id}/security`).set(admin).send({ requireTwoFactor: true });
+      expect(viaSecurity.status).toBe(403);
+      const viaProfile = await request(app).put(`/api/companies/${fx.lenderA._id}`).set(admin)
+        .send({ description: 'Updated', security: { requireTwoFactor: true }, 'security.requireTwoFactor': true });
+      expect(viaProfile.status).toBe(200);
+      const viaClient = await request(app).put(`/api/companies/${fx.employerA._id}`).set(admin)
+        .send({ description: 'Client', security: { requireTwoFactor: true } });
+      expect(viaClient.status).toBe(200);
+      const viaCreate = await request(app).post('/api/companies').set(admin).send({
+        name: 'Created Client', type: 'corporate', registrationNumber: 'COR-SEC-1',
+        address: { street: '1 St', city: 'Lusaka', province: 'Lusaka' },
+        contactInfo: { phone: '+260970000009', email: 'created@example.com' },
+        security: { requireTwoFactor: true }
+      });
+      expect(viaCreate.status).toBe(201);
+      for (const id of [fx.lenderA._id, fx.employerA._id, viaCreate.body._id]) {
+        const raw = await Company.collection.findOne({ _id: new (require('mongoose').Types.ObjectId)(String(id)) });
+        expect(raw.security && raw.security.requireTwoFactor).not.toBe(true);
+      }
+      expect(await AuditLog.countDocuments({ action: 'company.security_changed' })).toBe(0);
+    });
+
+    it('platform_admin strips security from the general update and create routes too', async () => {
+      const platform = await authHeader(fx.platformAdmin);
+      const upd = await request(app).put(`/api/companies/${fx.lenderB._id}`).set(platform)
+        .send({ description: 'Platform edit', security: { requireTwoFactor: true }, 'security.requireTwoFactor': true });
+      expect(upd.status).toBe(200);
+      const created = await request(app).post('/api/companies').set(platform).send({
+        name: 'Platform Lender', type: 'lender', registrationNumber: 'LEN-SEC-1',
+        address: { street: '1 St', city: 'Lusaka', province: 'Lusaka' },
+        contactInfo: { phone: '+260970000008', email: 'platformlender@example.com' },
+        security: { requireTwoFactor: true }
+      });
+      expect(created.status).toBe(201);
+      for (const id of [fx.lenderB._id, created.body._id]) {
+        const raw = await Company.collection.findOne({ _id: new (require('mongoose').Types.ObjectId)(String(id)) });
+        expect(raw.security && raw.security.requireTwoFactor).not.toBe(true);
+      }
+    });
+
+    it('only platform_admin sets the switch, on lender companies, and it is audited', async () => {
+      const platform = await authHeader(fx.platformAdmin);
+      const put = (id, body, h = platform) => request(app).put(`/api/companies/${id}/security`).set(h).send(body);
+
+      expect((await put(fx.lenderA._id, { requireTwoFactor: true }, await authHeader(fx.lenderOfficerA))).status).toBe(403);
+      expect((await put(fx.lenderA._id, { requireTwoFactor: true }, await authHeader(fx.employerAdminA))).status).toBe(403);
+      expect((await put(fx.employerA._id, { requireTwoFactor: true })).status).toBe(400);
+      expect((await put(fx.lenderA._id, { requireTwoFactor: 'yes' })).status).toBe(400);
+      expect((await put('64b000000000000000000000', { requireTwoFactor: true })).status).toBe(404);
+      expect((await put('nope', { requireTwoFactor: true })).status).toBe(404);
+
+      const on = await put(fx.lenderA._id, { requireTwoFactor: true });
+      expect(on.status).toBe(200);
+      expect(on.body.data.security).toEqual({ requireTwoFactor: true });
+      const row = await AuditLog.findOne({ entityId: fx.lenderA._id, action: 'company.security_changed' });
+      expect(row.before).toEqual({ requireTwoFactor: false });
+      expect(row.after).toEqual({ requireTwoFactor: true });
+      expect(row.lenderCompany.toString()).toBe(fx.lenderA._id.toString());
+
+      // Unchanged value writes no second row
+      await put(fx.lenderA._id, { requireTwoFactor: true });
+      expect(await AuditLog.countDocuments({ entityId: fx.lenderA._id, action: 'company.security_changed' })).toBe(1);
+
+      // It really drives enforcement
+      process.env.TWO_FACTOR_ENFORCED = 'true';
+      const agent = await login(await newUser());
+      expect((await get(agent, '/api/loans')).body.code).toBe('TWO_FACTOR_SETUP_REQUIRED');
+      // The (unenrolled) platform_admin is itself blocked while enforced, so switch enforcement off to turn it off
+      process.env.TWO_FACTOR_ENFORCED = 'false';
+      expect((await put(fx.lenderA._id, { requireTwoFactor: false })).status).toBe(200);
+      process.env.TWO_FACTOR_ENFORCED = 'true';
+      expect((await get(agent, '/api/loans')).status).toBe(200);
+    });
+  });
+
+  describe('lockout CLI core', () => {
+    const { resetTwoFactorForUsername } = require('../../utils/resetTwoFactor');
+
+    it('dry run changes nothing; CONFIRM clears methods, ends sessions, audits as system and leaves the password', async () => {
+      const user = await newUser('platform_admin');
+      const { agent, secret } = await enrolApp(user);
+      const before = await User.findById(user._id);
+
+      const dry = await resetTwoFactorForUsername(user.username, { confirm: false });
+      expect(dry).toMatchObject({ ok: true, applied: false, found: { app: true, email: false } });
+      expect((await User.findById(user._id)).twoFactor.app.enabled).toBe(true);
+      expect((await get(agent, `${BASE}/me`)).status).toBe(200);
+
+      const done = await resetTwoFactorForUsername(user.username, { confirm: true });
+      expect(done).toMatchObject({ ok: true, applied: true });
+      expect(JSON.stringify(done)).not.toContain(secret);
+      const after = await User.findById(user._id).select('+twoFactor.recoveryCodes +twoFactor.app.secret');
+      expect(after.twoFactor.enabled).toBe(false);
+      expect(after.twoFactor.app.secret).toBeUndefined();
+      expect(after.twoFactor.recoveryCodes).toHaveLength(0);
+      expect(after.sessionVersion).toBe(before.sessionVersion + 1);
+      expect(after.password).toBe(before.password);
+      expect((await get(agent, `${BASE}/me`)).status).toBe(401);
+      const row = await AuditLog.findOne({ entityId: user._id, source: 'system', action: 'user.two_factor_disabled' });
+      expect(row).toBeTruthy();
+      expect(row.meta).toEqual({ method: 'all', by: 'system' });
+      expect(row.performedBy).toBeNull();
+      expect(JSON.stringify(row.toObject())).not.toContain(secret);
+    });
+
+    it('refuses other roles and unknown users', async () => {
+      const officer = await newUser();
+      expect((await resetTwoFactorForUsername(officer.username, { confirm: true })).ok).toBe(false);
+      expect((await resetTwoFactorForUsername('nobody_here', { confirm: true })).ok).toBe(false);
+      expect((await resetTwoFactorForUsername('', { confirm: true })).ok).toBe(false);
     });
   });
 

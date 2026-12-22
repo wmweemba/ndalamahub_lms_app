@@ -147,8 +147,8 @@ export default function ActivityLog() {
 
   return (
     <Card className="p-4 md:p-6 rounded-2xl">
-      <div className="flex flex-col md:flex-row md:items-end gap-3 mb-4">
-        <div className="md:w-52">
+      <div className="flex flex-wrap items-end gap-3 mb-4">
+        <div className="w-full sm:w-48">
           <Label htmlFor="activity-type" className="text-xs text-muted-foreground">Type</Label>
           <Select value={entityType} onValueChange={resetPage(setEntityType)}>
             <SelectTrigger id="activity-type" aria-label="Type">
@@ -162,15 +162,15 @@ export default function ActivityLog() {
             </SelectContent>
           </Select>
         </div>
-        <div>
+        <div className="flex-1 min-w-36">
           <Label htmlFor="activity-from" className="text-xs text-muted-foreground">From</Label>
           <Input id="activity-from" type="date" value={from} max={to || undefined} onChange={(e) => resetPage(setFrom)(e.target.value)} />
         </div>
-        <div>
+        <div className="flex-1 min-w-36">
           <Label htmlFor="activity-to" className="text-xs text-muted-foreground">To</Label>
           <Input id="activity-to" type="date" value={to} min={from || undefined} onChange={(e) => resetPage(setTo)(e.target.value)} />
         </div>
-        <Button variant="outline" className="md:ml-auto" onClick={handleExport} disabled={exporting}>
+        <Button variant="outline" className="w-full sm:w-auto sm:ml-auto" onClick={handleExport} disabled={exporting}>
           {exporting ? 'Exporting...' : 'Export to Excel'}
         </Button>
       </div>

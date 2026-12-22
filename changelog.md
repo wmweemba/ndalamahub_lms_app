@@ -1,4 +1,11 @@
-# 2026-12-21 (hotfix: repaid loans stayed open after a rollover; branch `hotfix/rolled-loan-completion`, not merged)
+# 2026-12-21 (security hotfix: user seniority and product tenancy; branch `hotfix/user-seniority-and-product-tenancy`)
+
+- **Users**: the user write routes checked the company but not seniority, so staff could change the password, email, role or status of someone senior to them in the same company, or delete them. New `canModifyUser()` in `server/routes/users.js` requires the target's role to be at or below the caller's. It covers status, password, profile, invite, admin reset and delete. Reads are unchanged, and peers can still manage each other.
+- **Products**: `PUT /api/products/:id` copied the whole body, so a lender_admin could reassign a product's `company`. The route now ignores `_id`, `company` and `createdBy`.
+- **Tests**: `server/tests/api/userSeniority.test.js`, 8 tests. Seven failed before the fixes.
+- **Verified**: server 631/631. No client change.
+
+# 2026-12-21 (hotfix: repaid loans stayed open after a rollover; merged in PR #2, `c4420dc`)
 
 - **Bug**: `PUT /api/loans/:id/repayment` completed a loan only when every installment was `paid` or `waived`. A rollover leaves the old installment as `rolled`, so a fully repaid rolled loan stayed `active`. That overstated active loans and could block the borrower's next application.
 - **Fix**: new `Loan.isFullyRepaid()` treats `rolled` as settled, because the capitalised installment replaces it. The repayment route uses it. No amounts, interest or rollover terms change.

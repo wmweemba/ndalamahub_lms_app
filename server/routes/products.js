@@ -270,8 +270,10 @@ router.put('/:id', requireAuth, authorize(['platform_admin', 'lender_admin']), a
       });
     }
     
-    // Update fields
-    Object.assign(product, req.body);
+    // Update fields. Ownership is fixed at creation: without this, a
+    // lender_admin could move a product into another lender's tenant.
+    const { _id, company, createdBy, ...updates } = req.body;
+    Object.assign(product, updates);
     product.updatedBy = req.user.id;
     
     await product.save();

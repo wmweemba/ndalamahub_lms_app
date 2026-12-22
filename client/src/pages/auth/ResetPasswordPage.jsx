@@ -4,16 +4,7 @@ import { toast } from 'sonner';
 import { AuthLayout } from '../../components/auth/AuthLayout';
 import { authInputClass, authButtonClass } from '../../components/auth/LoginForm';
 import { authService } from '../../services/authService';
-
-// Mirrors validatePassword() in server/utils/auth.js. Kept in sync by hand — the server
-// remains the authority, this only gives the user live feedback before they submit.
-const RULES = [
-  { label: 'At least 6 characters', test: (v) => v.length >= 6 },
-  { label: 'One uppercase letter', test: (v) => /[A-Z]/.test(v) },
-  { label: 'One lowercase letter', test: (v) => /[a-z]/.test(v) },
-  { label: 'One number', test: (v) => /\d/.test(v) },
-  { label: 'One special character', test: (v) => /[!@#$%^&*(),.?":{}|<>]/.test(v) },
-];
+import { RULES } from '../../lib/passwordRules';
 
 export function ResetPasswordPage() {
   const [searchParams] = useSearchParams();

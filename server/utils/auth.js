@@ -33,8 +33,14 @@ const generateSecureString = (length = 32) => {
 };
 
 // Validate password strength
+const PASSWORD_MIN_LENGTH = 12;
+const PASSWORD_MAX_BYTES = 72; // bcrypt ignores everything past 72 bytes
+
 const validatePassword = (password) => {
-  const minLength = 6;
+  if (typeof password !== 'string') {
+    return { isValid: false, errors: ['Password must be a string'] };
+  }
+  const minLength = PASSWORD_MIN_LENGTH;
   const hasUpperCase = /[A-Z]/.test(password);
   const hasLowerCase = /[a-z]/.test(password);
   const hasNumbers = /\d/.test(password);
@@ -44,6 +50,9 @@ const validatePassword = (password) => {
 
   if (password.length < minLength) {
     errors.push(`Password must be at least ${minLength} characters long`);
+  }
+  if (Buffer.byteLength(password, 'utf8') > PASSWORD_MAX_BYTES) {
+    errors.push(`Password must be at most ${PASSWORD_MAX_BYTES} bytes long`);
   }
   if (!hasUpperCase) {
     errors.push('Password must contain at least one uppercase letter');
@@ -139,6 +148,7 @@ module.exports = {
   hashPasswordResetToken,
   generateSecureString,
   validatePassword,
+  PASSWORD_MIN_LENGTH,
   validateEmail,
   validatePhoneNumber,
   formatPhoneNumber,

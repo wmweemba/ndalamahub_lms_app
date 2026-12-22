@@ -94,13 +94,13 @@ describe('Phase 23 — invite & change-password', () => {
 
       const resetRes = await request(app)
         .post('/api/auth/reset-password')
-        .send({ token, newPassword: 'NewPass1!' });
+        .send({ token, newPassword: 'NewPass1!Longer' });
 
       expect(resetRes.status).toBe(200);
 
       const loginRes = await request(app)
         .post('/api/auth/login')
-        .send({ username: fx.borrowerA.username, password: 'NewPass1!' });
+        .send({ username: fx.borrowerA.username, password: 'NewPass1!Longer' });
 
       expect(loginRes.status).toBe(200);
     });
@@ -120,13 +120,13 @@ describe('Phase 23 — invite & change-password', () => {
       const res = await request(app)
         .post('/api/auth/change-password')
         .set(await authHeader(fx.borrowerB))
-        .send({ currentPassword: PASSWORD, newPassword: 'FreshPass1!' });
+        .send({ currentPassword: PASSWORD, newPassword: 'FreshPass1!Longer' });
 
       expect(res.status).toBe(200);
 
       const loginRes = await request(app)
         .post('/api/auth/login')
-        .send({ username: fx.borrowerB.username, password: 'FreshPass1!' });
+        .send({ username: fx.borrowerB.username, password: 'FreshPass1!Longer' });
 
       expect(loginRes.status).toBe(200);
     });

@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const User = require('../models/User');
 const Company = require('../models/Company');
@@ -30,11 +31,25 @@ const {
   companyLenderId
 } = require('../utils/tenantScope');
 const { logAudit, snapshotUser, changedKeys } = require('../utils/auditLog');
+const { takeAttempt, refundAttempt, resetAllTwoFactor, applyEmailOff, applyResetAll, notify } = require('./twoFactor').core;
+
+// Every :id on this router must be 24 hex characters. It is lowercased so the same user always has one
+// spelling: Mongoose accepts uppercase hex, and an uppercase id must never slip past a "this is me" check.
+router.param('id', (req, res, next, value) => {
+  if (typeof value !== 'string' || !/^[0-9a-fA-F]{24}$/.test(value)) {
+    return res.status(400).json({ success: false, message: 'Invalid user id' });
+  }
+  req.params.id = value.toLowerCase();
+  next();
+});
+
+/** True when the loaded user document is the signed-in user (compared as ObjectIds, never as raw strings). */
+const isSelf = (req, userDoc) => !!userDoc && String(userDoc._id) === String(req.user.id);
 
 /** Write a user audit entry. Platform admins are logged with no lender so a
  * lender never sees platform staff activity. Values for names, email, phone
  * and the like are never stored: callers pass field names via changedFields. */
-async function auditUser(req, target, action, { before, after, changedFields } = {}) {
+async function auditUser(req, target, action, { before, after, changedFields, meta } = {}) {
   try {
     const lenderCompany = target.role === 'platform_admin' ? null : await companyLenderId(target.company);
     return await logAudit({
@@ -45,7 +60,8 @@ async function auditUser(req, target, action, { before, after, changedFields } =
       entityId: target._id,
       before,
       after,
-      changedFields
+      changedFields,
+      meta
     });
   } catch (error) {
     // Must never turn a successful request into a 500
@@ -135,7 +151,7 @@ router.get('/', requireAuth, authorizeMinRole('employer_hr'), async (req, res) =
     // pagination limit.
     const users = await User.find(finalFilter)
       .populate('company', 'name type')
-      .select('-password')
+      .select(`-password -sessionVersion ${User.TWO_FACTOR_HIDDEN_FIELDS}`)
       .sort({ createdAt: -1 })
       .limit(2000);
 
@@ -162,7 +178,7 @@ router.get('/:id', requireAuth, async (req, res) => {
     const { id } = req.params;
 
     // Check if user is accessing their own profile or has admin rights
-    if (req.user.id.toString() !== id && 
+    if (String(req.user.id) !== id && 
         !hasMinRole(req.user.role, 'employer_admin')) {
       return res.status(403).json({
         success: false,
@@ -172,7 +188,7 @@ router.get('/:id', requireAuth, async (req, res) => {
 
     const user = await User.findById(id)
       .populate('company', 'name type')
-      .select('-password');
+      .select(`-password -sessionVersion ${User.TWO_FACTOR_HIDDEN_FIELDS}`);
 
     if (!user) {
       return res.status(404).json({
@@ -367,10 +383,12 @@ router.post('/', requireAuth, authorizeMinRole('employer_hr'), async (req, res) 
         }
 
         // Validate password strength
-        if (password.length < 6) {
+        const passwordCheck = validatePassword(password);
+        if (!passwordCheck.isValid) {
             return res.status(400).json({
                 success: false,
-                message: 'Password must be at least 6 characters long'
+                message: 'Password does not meet requirements',
+                errors: passwordCheck.errors
             });
         }
 
@@ -428,19 +446,19 @@ router.patch('/:id/status', requireAuth, authorizeMinRole('employer_hr'), async 
     const { id } = req.params;
     const { isActive } = req.body;
 
-    // Prevent self-deactivation
-    if (req.user.id.toString() === id && !isActive) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot deactivate your own account'
-      });
-    }
-
     const user = await User.findById(id);
     if (!user) {
       return res.status(404).json({
         success: false,
         message: 'User not found'
+      });
+    }
+
+    // Prevent self-deactivation
+    if (isSelf(req, user) && !isActive) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot deactivate your own account'
       });
     }
 
@@ -482,7 +500,7 @@ router.put('/:id/password', requireAuth, async (req, res) => {
     const { currentPassword, newPassword } = req.body;
 
     // Check if user is changing their own password or has admin rights
-    if (req.user.id.toString() !== id && 
+    if (String(req.user.id) !== id && 
         !hasMinRole(req.user.role, 'employer_admin')) {
       return res.status(403).json({
         success: false,
@@ -507,7 +525,7 @@ router.put('/:id/password', requireAuth, async (req, res) => {
     }
 
     // If changing own password, verify current password
-    if (req.user.id.toString() === id) {
+    if (isSelf(req, user)) {
       if (!currentPassword) {
         return res.status(400).json({
           success: false,
@@ -515,6 +533,13 @@ router.put('/:id/password', requireAuth, async (req, res) => {
         });
       }
 
+      if (!takeAttempt(user._id)) {
+        return res.status(429).json({
+          success: false,
+          code: 'TWO_FACTOR_LOCKED',
+          message: 'Too many attempts. Try again in 15 minutes.'
+        });
+      }
       const isCurrentPasswordValid = await user.comparePassword(currentPassword);
       if (!isCurrentPasswordValid) {
         return res.status(400).json({
@@ -522,6 +547,7 @@ router.put('/:id/password', requireAuth, async (req, res) => {
           message: 'Current password is incorrect'
         });
       }
+      refundAttempt(user._id);
     }
 
     // Validate new password
@@ -536,7 +562,11 @@ router.put('/:id/password', requireAuth, async (req, res) => {
 
     // Update password
     user.password = newPassword;
+    user.sessionVersion = (user.sessionVersion ?? 0) + 1;
     await user.save();
+    // Own change: this device stays signed in. An admin changing someone else's
+    // password leaves the admin's own session untouched.
+    if (isSelf(req, user)) req.session.sessionVersion = user.sessionVersion;
     await auditUser(req, user, 'user.password_changed', { changedFields: [] });
 
     res.json({
@@ -572,7 +602,7 @@ router.put('/:id', requireAuth, async (req, res) => {
     } = req.body;
 
     // Check if user is updating their own profile or has admin rights
-    if (req.user.id.toString() !== id && 
+    if (String(req.user.id) !== id && 
         !hasMinRole(req.user.role, 'employer_admin')) {
       return res.status(403).json({
         success: false,
@@ -620,22 +650,43 @@ router.put('/:id', requireAuth, async (req, res) => {
     }
 
     // Email update with validation
-    if (email && email !== user.email) {
-      if (!validateEmail(email)) {
+    const oldEmail = user.email;
+    let emailChanged = false;
+    const normalisedEmail = email ? String(email).trim().toLowerCase() : '';
+    if (normalisedEmail && normalisedEmail !== String(user.email || '').trim().toLowerCase()) {
+      // Changing your own address needs your current password, so a stolen session can't redirect codes and reset links
+      if (isSelf(req, user)) {
+        if (!takeAttempt(user._id)) {
+          return res.status(429).json({
+            success: false,
+            code: 'TWO_FACTOR_LOCKED',
+            message: 'Too many attempts. Try again in 15 minutes.'
+          });
+        }
+        const withPassword = await User.findById(id).select('+password');
+        const supplied = req.body.currentPassword;
+        const ok = typeof supplied === 'string' && supplied.length > 0 && withPassword && (await withPassword.comparePassword(supplied));
+        if (!ok) {
+          return res.status(400).json({ success: false, code: 'PASSWORD_INCORRECT', message: 'Current password is required to change your email' });
+        }
+        refundAttempt(user._id);
+      }
+      if (!validateEmail(normalisedEmail)) {
         return res.status(400).json({
           success: false,
           message: 'Please provide a valid email address'
         });
       }
 
-      const existingUser = await User.findOne({ email: email.toLowerCase() });
+      const existingUser = await User.findOne({ email: normalisedEmail });
       if (existingUser) {
         return res.status(400).json({
           success: false,
           message: 'User with this email already exists'
         });
       }
-      user.email = email.toLowerCase();
+      user.email = normalisedEmail;
+      emailChanged = true;
     }
 
     // Role update (admin only) — no caller may assign a role above their own level
@@ -649,6 +700,7 @@ router.put('/:id', requireAuth, async (req, res) => {
       }
       user.role = role;
     }
+    const becamePlatformAdmin = user.role === 'platform_admin' && before.role !== 'platform_admin';
 
     // Department update
     if (department !== undefined && (user.role === 'borrower' || user.role === 'employer_hr')) {
@@ -665,7 +717,43 @@ router.put('/:id', requireAuth, async (req, res) => {
       user.isActive = isActive;
     }
 
-    await user.save();
+    // D18: a new address ends the email method (and any pending code) in the same write as the address, so a
+    // failed save leaves both unchanged and no code can be enrolled for the old address in between. A user
+    // becoming platform_admin loses the email method too (D16); a user becoming borrower loses every method.
+    const becameBorrower = user.role === 'borrower' && before.role !== 'borrower';
+    let emailMethodOff = null;
+    let allMethodsReset = false;
+    if (becameBorrower) {
+      allMethodsReset = applyResetAll(user);
+    } else if (emailChanged || becamePlatformAdmin) {
+      emailMethodOff = applyEmailOff(user) ? (emailChanged ? 'email_changed' : 'role_changed') : null;
+    }
+
+    try {
+      await user.save();
+    } catch (error) {
+      if (error && error.code === 11000) {
+        return res.status(400).json({ success: false, message: 'User with this email already exists' });
+      }
+      throw error;
+    }
+
+    // Audit and notify only after the save has succeeded
+    if (allMethodsReset) {
+      await auditUser(req, user, 'user.two_factor_reset', {
+        changedFields: [],
+        meta: { method: 'all', reason: 'role_changed' }
+      });
+    }
+    if (emailMethodOff) {
+      await auditUser(req, user, 'user.two_factor_disabled', {
+        changedFields: [],
+        meta: { method: 'email', reason: emailMethodOff }
+      });
+      if (emailMethodOff === 'email_changed' && oldEmail) {
+        notify({ email: oldEmail }, emailTemplates.twoFactorEmailChanged(user));
+      }
+    }
 
     // Field names only for personal data: values never reach the log
     const after = snapshotUser(user);
@@ -684,7 +772,7 @@ router.put('/:id', requireAuth, async (req, res) => {
       success: true,
       message: 'User updated successfully',
       data: {
-        user: user.toJSON()
+        user: ((emailMethodOff || allMethodsReset) ? await User.findById(id) : user).toJSON()
       }
     });
 
@@ -763,18 +851,12 @@ router.patch('/:id/reset-password', requireAuth, authorize(['platform_admin', 'l
     const { newPassword } = req.body;
 
     // Validate new password
-    if (!newPassword || newPassword.length < 6) {
+    const passwordValidation = validatePassword(newPassword);
+    if (!passwordValidation.isValid) {
       return res.status(400).json({
         success: false,
-        message: 'New password must be at least 6 characters long'
-      });
-    }
-
-    // Prevent resetting own password this way
-    if (req.user.id.toString() === id) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot reset your own password through admin function. Use change password instead.'
+        message: 'Password does not meet requirements',
+        errors: passwordValidation.errors
       });
     }
 
@@ -783,6 +865,14 @@ router.patch('/:id/reset-password', requireAuth, authorize(['platform_admin', 'l
       return res.status(404).json({
         success: false,
         message: 'User not found'
+      });
+    }
+
+    // Prevent resetting own password this way
+    if (isSelf(req, user)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot reset your own password through admin function. Use change password instead.'
       });
     }
 
@@ -796,6 +886,7 @@ router.patch('/:id/reset-password', requireAuth, authorize(['platform_admin', 'l
 
     // Update password
     user.password = newPassword;
+    user.sessionVersion = (user.sessionVersion ?? 0) + 1;
     await user.save();
     await auditUser(req, user, 'user.password_reset', { changedFields: [] });
 
@@ -814,6 +905,41 @@ router.patch('/:id/reset-password', requireAuth, authorize(['platform_admin', 'l
   }
 });
 
+// @route   POST /api/users/:id/two-factor/reset
+// @desc    Clear a locked-out user's two-step sign-in (both methods, recovery codes, pending state).
+//          Platform admin or lender admin, within reach, and the target must be strictly junior.
+//          Ends the user's sessions. Does not touch the password. Nothing secret is returned.
+// @access  Private (platform_admin, lender_admin)
+router.post('/:id/two-factor/reset', requireAuth, authorize(['lender_admin']), async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    const user = await User.findById(id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    // Strictly junior: peers and seniors are refused, and so is oneself
+    const strictlyJunior = hasMinRole(req.user.role, user.role) && req.user.role !== user.role;
+    if (!strictlyJunior || !(await canTouchUser(req.user, user))) {
+      return res.status(403).json({ success: false, message: 'Access denied to this user' });
+    }
+    if (!(await resetAllTwoFactor(user._id))) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    await auditUser(req, user, 'user.two_factor_reset', {
+      changedFields: [],
+      meta: { method: 'all', by: 'admin' }
+    });
+    notify(user, emailTemplates.twoFactorResetByAdmin(user));
+    res.json({ success: true, message: 'Two-step sign-in was reset for this user' });
+  } catch (error) {
+    console.error('Reset two-factor error:', error.message);
+    res.status(500).json({ success: false, message: 'Failed to reset two-step sign-in' });
+  }
+});
+
 // @route   DELETE /api/users/:id
 // @desc    Delete user
 // @access  Private (Admin and HR roles)
@@ -821,19 +947,19 @@ router.delete('/:id', requireAuth, authorizeMinRole('employer_hr'), async (req, 
   try {
     const { id } = req.params;
 
-    // Prevent self-deletion
-    if (req.user.id.toString() === id) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot delete your own account'
-      });
-    }
-
     const user = await User.findById(id);
     if (!user) {
       return res.status(404).json({
         success: false,
         message: 'User not found'
+      });
+    }
+
+    // Prevent self-deletion
+    if (isSelf(req, user)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot delete your own account'
       });
     }
 

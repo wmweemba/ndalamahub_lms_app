@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { authService } from '../../services/authService';
+import { TwoFactorForm } from './TwoFactorForm';
 
 // Shared with the other auth screens. Kept as constants rather than repeated
 // inline so the three forms cannot drift apart visually.
@@ -19,6 +20,9 @@ export function LoginForm({ onSuccess }) {
     const [password, setPassword] = useState('');
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(false);
+    // Set when the password was right and a second step is needed. Holds only the
+    // server's method list and masked address; no session exists yet.
+    const [challenge, setChallenge] = useState(null);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -26,7 +30,12 @@ export function LoginForm({ onSuccess }) {
         setError(null);
 
         try {
-            await authService.login(username, password);
+            const result = await authService.login(username, password);
+            if (result?.twoFactorRequired) {
+                setPassword('');
+                setChallenge(result);
+                return;
+            }
             onSuccess();
         } catch (err) {
             setError(err.message);
@@ -34,6 +43,23 @@ export function LoginForm({ onSuccess }) {
             setLoading(false);
         }
     };
+
+    if (challenge) {
+        return (
+            <TwoFactorForm
+                challenge={challenge}
+                onSuccess={() => onSuccess()}
+                onExpired={(message) => {
+                    setChallenge(null);
+                    setError(message || 'Your sign-in expired. Enter your password again.');
+                }}
+                onBack={() => {
+                    setChallenge(null);
+                    setError(null);
+                }}
+            />
+        );
+    }
 
     return (
         <form onSubmit={handleSubmit}>

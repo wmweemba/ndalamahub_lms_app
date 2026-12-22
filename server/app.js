@@ -50,7 +50,10 @@ app.use(loadUser);
 app.use(originCheck);
 
 const { rateLimit } = require('express-rate-limit');
-app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, max: 50, standardHeaders: true, legacyHeaders: false }));
+// Counts sign-in and account-change attempts (POST/PUT/PATCH/DELETE). Read-only GETs such as
+// /me and /two-factor/status run on every page load, so counting them locked out busy offices
+// that share one IP. Per-account limits in routes/auth.js and routes/twoFactor.js still apply.
+app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, max: 50, standardHeaders: true, legacyHeaders: false, skip: (req) => req.method === 'GET' }));
 
 // Import routes
 const authRoutes = require('./routes/auth');

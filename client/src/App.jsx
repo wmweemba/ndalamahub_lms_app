@@ -12,6 +12,9 @@ const ForgotPasswordPage = lazy(() =>
 const ResetPasswordPage = lazy(() =>
     import('./pages/auth/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))
 );
+const TwoFactorSetupPage = lazy(() =>
+    import('./pages/auth/TwoFactorSetupPage').then((m) => ({ default: m.TwoFactorSetupPage }))
+);
 const DashboardPage = lazy(() => import('./pages/dashboard/DashboardPage'));
 const CompaniesPage = lazy(() =>
     import('./pages/companies/CompaniesPage').then((m) => ({ default: m.CompaniesPage }))
@@ -44,6 +47,7 @@ export function App() {
                     every one of those links to /login via the catch-all below. */}
                 <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                 <Route path="/reset-password" element={<ResetPasswordPage />} />
+                <Route path="/two-factor-setup" element={<ProtectedRoute><TwoFactorSetupPage /></ProtectedRoute>} />
                 <Route path="/account-locked" element={<AccountLockedPage />} />
                 <Route element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
                     <Route path="/dashboard" element={<DashboardPage />} />

@@ -169,7 +169,7 @@ describe('Audit log: admin changes', () => {
     it('records user.created for POST /api/users', async () => {
       const res = await request(app).post('/api/users').set(await authHeader(fx.lenderAdminA)).send({
         firstName: 'New', lastName: 'Hire', username: 'newhire1', email: 'newhire1@example.com',
-        phone: '+260971000111', password: 'Secret123!x', role: 'employer_hr', company: String(fx.employerA._id), department: 'HR'
+        phone: '+260971000111', password: 'Secret123!xyz', role: 'employer_hr', company: String(fx.employerA._id), department: 'HR'
       });
       expect(res.status).toBe(201);
       const rows = await one({ action: 'user.created', 'after.company': String(fx.employerA._id), performedBy: fx.lenderAdminA._id });

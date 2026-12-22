@@ -66,7 +66,7 @@ describe('Users tenancy', () => {
         username: 'crosstenant1',
         email: 'crosstenant1@example.com',
         phone: '+260970000099',
-        password: 'Test123!',
+        password: 'Test123!Long',
         role: 'borrower',
         company: fx.employerB._id.toString(),
         department: 'Ops'
@@ -84,7 +84,7 @@ describe('Users tenancy', () => {
         username: 'crosstenant2',
         email: 'crosstenant2@example.com',
         phone: '+260970000098',
-        password: 'Test123!',
+        password: 'Test123!Long',
         role: 'borrower',
         company: fx.employerB._id.toString(),
         department: 'Ops'
@@ -114,7 +114,7 @@ describe('Users tenancy', () => {
     const res = await request(app)
       .patch(`/api/users/${fx.borrowerB._id}/reset-password`)
       .set(await authHeader(fx.lenderAdminA))
-      .send({ newPassword: 'NewPass123!' });
+      .send({ newPassword: 'NewPass123!Ok' });
     expect(res.status).toBe(403);
   });
 
@@ -122,7 +122,7 @@ describe('Users tenancy', () => {
     const res = await request(app)
       .patch(`/api/users/${fx.borrowerA._id}/reset-password`)
       .set(await authHeader(fx.lenderAdminA))
-      .send({ newPassword: 'NewPass123!' });
+      .send({ newPassword: 'NewPass123!Ok' });
     expect(res.status).toBe(200);
   });
 });

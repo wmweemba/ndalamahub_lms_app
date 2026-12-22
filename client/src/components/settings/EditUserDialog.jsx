@@ -11,8 +11,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import api from '@/utils/api';
+import { passwordError } from '@/lib/passwordRules';
 import { getCurrentUser } from '@/utils/roleUtils';
-import { User, Mail, Phone, Shield, Building2, Key, Eye, EyeOff } from 'lucide-react';
+import { User, Mail, Phone, Shield, Building2, Key, Eye, EyeOff, ShieldOff } from 'lucide-react';
 
 const SELECT_CLASSES =
   'w-full h-10 px-3 py-2 border border-input rounded-md bg-background text-sm';
@@ -26,6 +27,11 @@ export default function EditUserDialog({ user, onClose, onUserUpdated }) {
   const [newPassword, setNewPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [passwordResetLoading, setPasswordResetLoading] = useState(false);
+  const [ownPassword, setOwnPassword] = useState('');
+  const [ownPasswordError, setOwnPasswordError] = useState(null);
+  const [confirmTwoFactorReset, setConfirmTwoFactorReset] = useState(false);
+  const [twoFactorResetLoading, setTwoFactorResetLoading] = useState(false);
+  const [twoFactorResetDone, setTwoFactorResetDone] = useState(false);
   const [formData, setFormData] = useState({
     firstName: user.firstName || '',
     lastName: user.lastName || '',
@@ -64,12 +70,23 @@ export default function EditUserDialog({ user, onClose, onUserUpdated }) {
     }
   };
 
+  const isSelf = !!currentUser && String(user._id) === String(currentUser.id || currentUser._id);
+  // Changing your own address needs your current password (server-enforced)
+  const changingOwnEmail =
+    isSelf && formData.email.trim().toLowerCase() !== String(user.email || '').trim().toLowerCase();
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
     try {
       setLoading(true);
       setError(null);
+      setOwnPasswordError(null);
+
+      if (changingOwnEmail && !ownPassword) {
+        setOwnPasswordError('Enter your current password to change your email');
+        return;
+      }
 
       // Validate that employer-side users can only edit users within their company
       if ((currentUser?.role === 'employer_admin' || currentUser?.role === 'employer_hr') &&
@@ -78,15 +95,22 @@ export default function EditUserDialog({ user, onClose, onUserUpdated }) {
         return;
       }
 
-      const response = await api.put(`/users/${user._id}`, formData);
+      const payload = changingOwnEmail ? { ...formData, currentPassword: ownPassword } : formData;
+      const response = await api.put(`/users/${user._id}`, payload);
+      setOwnPassword('');
 
       if (response.data.success) {
         toast.success('User updated');
         onUserUpdated(response.data.data);
       }
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to update user');
-      console.error('Update user error:', err);
+      if (err.response?.data?.code === 'PASSWORD_INCORRECT' && changingOwnEmail) {
+        setOwnPassword('');
+        setOwnPasswordError('Your current password is not correct');
+      } else {
+        setError(err.response?.data?.message || 'Failed to update user');
+      }
+      console.error('Update user error:', err.response?.status);
     } finally {
       setLoading(false);
     }
@@ -106,8 +130,9 @@ export default function EditUserDialog({ user, onClose, onUserUpdated }) {
       return;
     }
 
-    if (newPassword.length < 6) {
-      setError('Password must be at least 6 characters long');
+    const ruleError = passwordError(newPassword);
+    if (ruleError) {
+      setError(ruleError);
       return;
     }
 
@@ -131,6 +156,34 @@ export default function EditUserDialog({ user, onClose, onUserUpdated }) {
       setPasswordResetLoading(false);
     }
   };
+
+  const handleTwoFactorReset = async () => {
+    try {
+      setTwoFactorResetLoading(true);
+      setError(null);
+      await api.post(`/users/${user._id}/two-factor/reset`);
+      toast.success('Two-step sign-in reset');
+      setTwoFactorResetDone(true);
+      setConfirmTwoFactorReset(false);
+    } catch (err) {
+      setConfirmTwoFactorReset(false);
+      setError(
+        err.response?.status === 403
+          ? 'You cannot reset two-step sign-in for this user.'
+          : err.response?.data?.message || 'Failed to reset two-step sign-in'
+      );
+    } finally {
+      setTwoFactorResetLoading(false);
+    }
+  };
+
+  // Shown only when the user has it on; the server decides who may actually reset it.
+  const canResetTwoFactor = () =>
+    !!currentUser &&
+    ['platform_admin', 'lender_admin'].includes(currentUser.role) &&
+    !isSelf &&
+    !!user.twoFactor?.enabled &&
+    !twoFactorResetDone;
 
   const canResetPassword = () => {
     if (!currentUser) return false;
@@ -265,6 +318,28 @@ export default function EditUserDialog({ user, onClose, onUserUpdated }) {
                   className="mt-1"
                 />
               </div>
+
+              {changingOwnEmail && (
+                <div>
+                  <Label htmlFor="ownPassword">Current password *</Label>
+                  <Input
+                    id="ownPassword"
+                    type="password"
+                    autoComplete="current-password"
+                    value={ownPassword}
+                    onChange={(e) => setOwnPassword(e.target.value)}
+                    className="mt-1"
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Needed to change your own email. Email codes will be turned off.
+                  </p>
+                  {ownPasswordError && (
+                    <p role="alert" className="text-xs text-status-danger-fg mt-1">
+                      {ownPasswordError}
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div>
                 <Label htmlFor="phone" className="flex items-center">
@@ -418,7 +493,7 @@ export default function EditUserDialog({ user, onClose, onUserUpdated }) {
                       type={showPassword ? 'text' : 'password'}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Enter new password (min 6 characters)"
+                      placeholder="At least 12 characters"
                       className="pr-10"
                     />
                     <button
@@ -462,6 +537,55 @@ export default function EditUserDialog({ user, onClose, onUserUpdated }) {
             )}
           </div>
         )}
+
+        {canResetTwoFactor() && (
+          <div className="border-t border-border pt-6">
+            <h3 className="text-sm font-medium text-foreground mb-3 sm:mb-4 flex items-center">
+              <ShieldOff className="w-4 h-4 mr-2 text-status-danger-fg" />
+              Two-step sign-in
+            </h3>
+            <div className="bg-status-warning-bg rounded-2xl p-4">
+              <p className="text-sm text-status-warning-fg mb-3">
+                This user has two-step sign-in on. If they lost their phone and recovery codes,
+                you can reset it. They will be signed out and can set it up again.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setConfirmTwoFactorReset(true)}
+                className="text-status-danger-fg border-status-danger-fg/30 hover:bg-status-danger-bg"
+              >
+                Reset two-step sign-in
+              </Button>
+            </div>
+          </div>
+        )}
+
+        <Dialog open={confirmTwoFactorReset} onOpenChange={setConfirmTwoFactorReset}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="text-base font-medium">Reset two-step sign-in?</DialogTitle>
+            </DialogHeader>
+            <p className="text-sm text-muted-foreground">
+              {user.firstName} {user.lastName} will be signed out everywhere and their
+              authenticator app, email code and recovery codes will stop working. Their password
+              does not change. They are told by email.
+            </p>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setConfirmTwoFactorReset(false)}
+                disabled={twoFactorResetLoading}
+              >
+                Cancel
+              </Button>
+              <Button type="button" onClick={handleTwoFactorReset} disabled={twoFactorResetLoading}>
+                {twoFactorResetLoading ? 'Resetting...' : 'Reset two-step sign-in'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         <DialogFooter className="pt-4 border-t border-border">
           <Button

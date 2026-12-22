@@ -14,6 +14,7 @@ import { StatusPill } from '@/components/ui/status-pill';
 import { LoanDetailsDialog } from '@/components/loans/LoanDetailsDialog';
 import api from '@/utils/api';
 import { formatCurrency } from '@/lib/format';
+import { passwordError } from '@/lib/passwordRules';
 
 export function CustomerDetailDialog({ customer, open, onClose, onUpdate }) {
     const queryClient = useQueryClient();
@@ -59,8 +60,9 @@ export function CustomerDetailDialog({ customer, open, onClose, onUpdate }) {
     };
 
     const handleResetPassword = async () => {
-        if (newPassword.length < 6) {
-            toast.error('New password must be at least 6 characters long');
+        const passwordMessage = passwordError(newPassword);
+        if (passwordMessage) {
+            toast.error(passwordMessage);
             return;
         }
         setBusy(true);
@@ -174,9 +176,12 @@ export function CustomerDetailDialog({ customer, open, onClose, onUpdate }) {
                                             type="text"
                                             value={newPassword}
                                             onChange={(e) => setNewPassword(e.target.value)}
-                                            minLength={6}
+                                            minLength={12}
                                             className="mt-1"
                                         />
+                                        <p className="text-xs text-muted-foreground mt-1">
+                                            At least 12 characters, with an uppercase letter, a lowercase letter, a number and a special character.
+                                        </p>
                                     </div>
                                     <Button size="sm" onClick={handleResetPassword} disabled={busy}>
                                         Set

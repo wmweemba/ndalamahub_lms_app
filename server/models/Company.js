@@ -124,6 +124,11 @@ const companySchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  // Sign-in security. Only a platform_admin sets this, via PUT /api/companies/:id/security.
+  // When true (and TWO_FACTOR_ENFORCED=true) this lender's staff must use two-step sign-in.
+  security: {
+    requireTwoFactor: { type: Boolean, default: false }
+  },
   // Subscription/billing state — lender companies only, by convention.
   // Employer companies and borrowers inherit their lender's state (see
   // server/middleware/subscription.js). Manual billing: a platform_admin

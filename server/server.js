@@ -7,6 +7,10 @@ if (missingEnv.length > 0) {
   process.exit(1);
 }
 
+if (process.env.TWO_FACTOR_ENFORCED === 'true' && !require('./utils/twoFactorCrypto').isConfigured()) {
+  console.warn('WARNING: TWO_FACTOR_ENFORCED is true but TWO_FACTOR_ENC_KEY is missing or not a valid 32-byte key. Two-step enforcement is OFF.');
+}
+
 const connectDB = require('./config/db');
 connectDB();
 

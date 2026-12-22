@@ -2,10 +2,18 @@ const express = require('express');
 const mongoose = require('mongoose');
 const router = express.Router();
 const Company = require('../models/Company');
-const { requireAuth, authorize, authorizeRole, authorizeMinRole } = require('../middleware/auth');
+const { requireAuth, authorize, authorizeRole, authorizeMinRole, clearTwoFactorCache } = require('../middleware/auth');
 const { buildLenderAdminCompanyUpdate } = require('../utils/companyUpdateAllowlist');
 const { isPlatformAdmin, idsEqual, companyScopeFilter, canReadCompany, canEditLenderSettings } = require('../utils/tenantScope');
 const { logAudit, snapshotLendingRules } = require('../utils/auditLog');
+
+// `security` is set only through the audited PUT /:id/security. Strips the key and any dotted `security.*` keys.
+function stripSecurity(body) {
+    const out = { ...body };
+    delete out.security;
+    Object.keys(out).forEach((k) => { if (k.startsWith('security.')) delete out[k]; });
+    return out;
+}
 
 // @route   GET /api/companies
 // @desc    Get companies based on user role
@@ -40,7 +48,7 @@ router.post('/', requireAuth, async (req, res) => {
     try {
         // Super user can create any type of company
         if (req.user.role === 'platform_admin') {
-            const companyData = { ...req.body };
+            const companyData = stripSecurity(req.body);
             if (companyData.type === 'lender') {
                 companyData.subscription = {
                     ...(companyData.subscription || {}),
@@ -67,7 +75,7 @@ router.post('/', requireAuth, async (req, res) => {
 
             // Create the corporate company with automatic linking to the lender
             const companyData = {
-                ...req.body,
+                ...stripSecurity(req.body),
                 type: 'corporate',
                 lenderCompany: userCompany._id
             };
@@ -158,6 +166,54 @@ router.put('/:id/settings', requireAuth, authorize('lender_admin', 'platform_adm
     }
 });
 
+// @route   PUT /api/companies/:id/security
+// @desc    Turn the two-step sign-in requirement on or off for a lender's staff
+// @access  Private (platform_admin only; lender companies only)
+router.put('/:id/security', requireAuth, async (req, res) => {
+    try {
+        if (!isPlatformAdmin(req.user)) {
+            return res.status(403).json({ success: false, message: 'Access denied. Insufficient permissions.' });
+        }
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(404).json({ success: false, message: 'Company not found' });
+        }
+        const company = await Company.findById(req.params.id).select('type security');
+        if (!company) {
+            return res.status(404).json({ success: false, message: 'Company not found' });
+        }
+        if (company.type !== 'lender') {
+            return res.status(400).json({ success: false, message: 'This setting applies to lender companies only' });
+        }
+        const value = req.body && req.body.requireTwoFactor;
+        if (typeof value !== 'boolean') {
+            return res.status(400).json({ success: false, message: 'requireTwoFactor must be true or false' });
+        }
+        const before = { requireTwoFactor: !!(company.security && company.security.requireTwoFactor) };
+        const updated = await Company.findByIdAndUpdate(
+            company._id,
+            { $set: { 'security.requireTwoFactor': value } },
+            { returnDocument: 'after' }
+        ).select('security');
+        clearTwoFactorCache(company._id);
+        const after = { requireTwoFactor: !!(updated.security && updated.security.requireTwoFactor) };
+        if (before.requireTwoFactor !== after.requireTwoFactor) {
+            await logAudit({
+                req,
+                lenderCompany: company._id,
+                action: 'company.security_changed',
+                entityType: 'company',
+                entityId: company._id,
+                before,
+                after
+            });
+        }
+        res.json({ success: true, data: { security: after } });
+    } catch (error) {
+        console.error('Update company security error:', error);
+        res.status(500).json({ success: false, message: 'Server error' });
+    }
+});
+
 // @route   PUT /api/companies/:id
 // @desc    Update company
 // @access  Private (Super user and lender admin for their companies)
@@ -181,7 +237,7 @@ router.put('/:id', requireAuth, async (req, res) => {
                 return res.status(400).json({ message: 'lendingModel: direct is only valid for lender companies' });
             }
 
-            const body = { ...req.body };
+            const body = stripSecurity(req.body);
             // All billing changes go through /api/subscriptions so they are audited.
             delete body.subscription;
             Object.keys(body).forEach((k) => { if (k.startsWith('subscription.')) delete body[k]; });

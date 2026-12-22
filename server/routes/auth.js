@@ -12,6 +12,10 @@ const { sendEmail } = require('../utils/email');
 const emailTemplates = require('../utils/emailTemplates');
 const { companyLenderId } = require('../utils/tenantScope');
 const { logAudit } = require('../utils/auditLog');
+const twoFactorRouter = require('./twoFactor');
+const twoFactorCrypto = require('../utils/twoFactorCrypto');
+const { maskEmail } = require('../utils/emailCodes');
+const { core: tf } = twoFactorRouter;
 
 /** Audit entry for a user acting on their own account. Platform admins are
  * logged with no lender so a lender never sees platform staff activity. */
@@ -39,10 +43,12 @@ async function auditSelf(req, user, action, meta) {
 
 // One failed-sign-in row per user per 15 minutes (in memory, single process).
 const FAILED_AUDIT_WINDOW_MS = 15 * 60 * 1000;
-const failedAuditState = new Map(); // userId -> { at, suppressed }
-function auditFailedSignIn(req, user) {
+const failedAuditState = new Map(); // stage:userId -> { at, suppressed }
+// stage 'two_factor' (wrong second step) is throttled separately from password failures.
+// Returns the audit promise when a row is written (first failure in the window), else null.
+function auditFailedSignIn(req, user, stage, method) {
   const now = Date.now();
-  const key = String(user._id);
+  const key = `${stage || 'password'}:${String(user._id)}`;
   // Prune other users' expired keys (this user's own is read below to carry its count)
   for (const [k, v] of failedAuditState) {
     if (k !== key && now - v.at >= FAILED_AUDIT_WINDOW_MS) failedAuditState.delete(k);
@@ -54,11 +60,32 @@ function auditFailedSignIn(req, user) {
   }
   const suppressed = prev ? prev.suppressed : 0;
   failedAuditState.set(key, { at: now, suppressed: 0 });
-  return auditSelf(req, user, 'auth.sign_in_failed', suppressed ? { suppressedAttempts: suppressed } : undefined);
+  const meta = {};
+  if (stage) { meta.stage = stage; if (method) meta.method = method; }
+  if (suppressed) meta.suppressedAttempts = suppressed;
+  return auditSelf(req, user, 'auth.sign_in_failed', Object.keys(meta).length ? meta : undefined);
 }
 
 // Rate limiter for login attempts
 const loginRateLimiter = createRateLimiter(5, 15 * 60 * 1000); // 5 attempts per 15 minutes
+
+// Per-account limit on the password step: 20 failures per 15 minutes per username, whatever the IP.
+// Counted on failure only and cleared on success (in memory, single process).
+const ACCOUNT_FAIL_MAX = 20;
+const ACCOUNT_FAIL_WINDOW_MS = 15 * 60 * 1000;
+const accountFailures = new Map(); // lowercased username -> [timestamps]
+function liveAccountFailures(key) {
+    const now = Date.now();
+    const live = (accountFailures.get(key) || []).filter((t) => now - t < ACCOUNT_FAIL_WINDOW_MS);
+    if (live.length) accountFailures.set(key, live); else accountFailures.delete(key);
+    return live;
+}
+const accountLocked = (key) => liveAccountFailures(key).length >= ACCOUNT_FAIL_MAX;
+function recordAccountFailure(key) {
+    const live = liveAccountFailures(key);
+    live.push(Date.now());
+    accountFailures.set(key, live);
+}
 
 // Regenerate the session (mitigates session fixation) and return a promise
 const regenerateSession = (req) => new Promise((resolve, reject) => {
@@ -81,44 +108,172 @@ router.post('/login', async (req, res) => {
             return res.status(429).json({ message: 'Too many login attempts. Please try again in 15 minutes.' });
         }
 
+        const accountKey = String(username || '').toLowerCase();
+        if (accountLocked(accountKey)) {
+            return res.status(429).json({ message: 'Too many login attempts. Please try again in 15 minutes.' });
+        }
+
         // Find user by username
         const user = await User.findOne({ username });
         if (!user) {
+            recordAccountFailure(accountKey);
             return res.status(401).json({ message: 'Invalid username or password' });
         }
 
         if (!user.isActive) {
+            recordAccountFailure(accountKey);
             return res.status(401).json({ message: 'Invalid username or password' });
         }
 
         // Verify password
         const isValid = await user.comparePassword(password);
+        if (isValid) accountFailures.delete(accountKey);
         if (!isValid) {
+            recordAccountFailure(accountKey);
             // Staff accounts only; nothing typed is stored
             if (user.role !== 'borrower') void auditFailedSignIn(req, user);
             return res.status(401).json({ message: 'Invalid username or password' });
         }
 
-        await regenerateSession(req);
-        req.session.userId = user._id;
-        req.session.createdAt = Date.now();
-
-        await User.updateOne({ _id: user._id }, { lastLogin: new Date() });
-        if (user.role !== 'borrower') await auditSelf(req, user, 'auth.signed_in');
-
-        res.json({
-            user: {
-                id: user._id,
-                username: user.username,
-                role: user.role,
-                company: user.company,
-                firstName: user.firstName,
-                lastName: user.lastName,
-                email: user.email
+        if (tf.hasTwoFactor(user)) {
+            // The password alone never signs anyone in: keep only a short-lived pending entry
+            if (!twoFactorCrypto.isConfigured()) {
+                return res.status(503).json({ message: 'Two-factor sign-in is not available right now. Please contact support.' });
             }
-        });
+            await regenerateSession(req);
+            req.session.pendingTwoFactor = {
+                userId: String(user._id),
+                sessionVersion: user.sessionVersion ?? 0,
+                at: Date.now()
+            };
+            const methods = tf.usableMethods(user);
+            const preferred = user.twoFactor.preferredMethod;
+            res.set('Cache-Control', 'no-store');
+            return res.json({
+                twoFactorRequired: true,
+                methods,
+                preferredMethod: methods.includes(preferred) ? preferred : (methods[0] || null),
+                emailHint: methods.includes('email') && user.email ? maskEmail(user.email) : null
+            });
+        }
+
+        await completeSignIn(req, user);
+        res.json(signInBody(user));
     } catch (error) {
         console.error('Login error:', error);
+        res.status(500).json({ message: 'Server error during login' });
+    }
+});
+
+const signInBody = (user) => ({
+    user: {
+        id: user._id,
+        username: user.username,
+        role: user.role,
+        company: user.company,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email
+    }
+});
+
+// Start the real session. Callers have already passed every check.
+async function completeSignIn(req, user, method) {
+    await regenerateSession(req);
+    req.session.userId = user._id;
+    req.session.createdAt = Date.now();
+    req.session.sessionVersion = user.sessionVersion ?? 0;
+    await User.updateOne({ _id: user._id }, { lastLogin: new Date() });
+    if (user.role !== 'borrower') await auditSelf(req, user, 'auth.signed_in', method ? { method } : undefined);
+}
+
+const PENDING_MAX_MS = 5 * 60 * 1000;
+const expired = (res) => res.status(401).json({ code: 'TWO_FACTOR_EXPIRED', message: 'Your sign-in expired. Enter your password again.' });
+
+/** Pending entry from the session, or null (and cleared) when missing or too old. */
+function readPending(req) {
+    const p = req.session && req.session.pendingTwoFactor;
+    if (!p) return null;
+    if (!p.userId || !p.at || Date.now() - p.at > PENDING_MAX_MS) {
+        delete req.session.pendingTwoFactor;
+        return null;
+    }
+    return p;
+}
+
+/** Pending entry plus its user, still active and on the same sessionVersion. */
+async function loadPendingUser(req, selectExtra) {
+    const p = readPending(req);
+    if (!p) return null;
+    let q = User.findById(p.userId);
+    if (selectExtra) q = q.select(selectExtra);
+    const user = await q;
+    if (!user || !user.isActive || (user.sessionVersion ?? 0) !== (p.sessionVersion ?? 0)) {
+        delete req.session.pendingTwoFactor;
+        return null;
+    }
+    return user;
+}
+
+// @route   POST /api/auth/login/two-factor/email
+// @desc    Send a sign-in code to the account address (second step, email method)
+router.post('/login/two-factor/email', async (req, res) => {
+    try {
+        res.set('Cache-Control', 'no-store');
+        const user = await loadPendingUser(req);
+        if (!user) return expired(res);
+        if (!twoFactorCrypto.isConfigured()) {
+            return res.status(503).json({ message: 'Two-factor sign-in is not available right now. Please contact support.' });
+        }
+        if (!tf.usableMethods(user).includes('email')) {
+            return res.status(400).json({ message: 'Email codes are not available for this account' });
+        }
+        const issued = await tf.issueEmailCode(user._id, 'sign_in');
+        if (!issued.ok) return res.status(issued.status).json(issued.body);
+        res.json({ sent: true, emailHint: maskEmail(user.email), resendAfter: issued.resendAfter });
+    } catch (error) {
+        console.error('Two-factor email error:', error.message);
+        res.status(500).json({ message: 'Server error during login' });
+    }
+});
+
+// @route   POST /api/auth/login/two-factor
+// @desc    Second sign-in step: { method, code } or { recoveryCode }
+router.post('/login/two-factor', async (req, res) => {
+    try {
+        res.set('Cache-Control', 'no-store');
+        const user = await loadPendingUser(req);
+        if (!user) return expired(res);
+        if (!twoFactorCrypto.isConfigured()) {
+            return res.status(503).json({ message: 'Two-factor sign-in is not available right now. Please contact support.' });
+        }
+        if (tf.dailyLocked(user._id) || !tf.takeAttempt(user._id)) {
+            return res.status(429).json({ code: 'TWO_FACTOR_LOCKED', message: 'Too many attempts. Try again later.' });
+        }
+        const { method, code, recoveryCode } = req.body || {};
+        const input = recoveryCode !== undefined ? { recoveryCode } : { method, code };
+        const result = await tf.checkSecondStep(user, input);
+        if (!result.ok) {
+            if (result.status === 503) tf.refundAttempt(user._id); // our fault, not a guess
+            if (result.status === 401) {
+                tf.recordDailyFailure(user._id);
+                if (user.role !== 'borrower') {
+                    const written = auditFailedSignIn(req, user, 'two_factor', input.recoveryCode !== undefined ? 'recovery' : input.method);
+                    if (written) {
+                        await written;
+                        tf.notifyFailedSecondStep(user);
+                    }
+                }
+            }
+            return res.status(result.status).json(result.body);
+        }
+        tf.refundAttempt(user._id);
+        await completeSignIn(req, user, result.used);
+        if (result.used === 'recovery') await tf.afterRecoveryUse(req, user, result.codesLeft);
+        res.json(signInBody(user));
+    } catch (error) {
+        // message only: never the request body
+        console.error('Two-factor login error:', error.message);
         res.status(500).json({ message: 'Server error during login' });
     }
 });
@@ -214,6 +369,7 @@ router.post('/reset-password', async (req, res) => {
 
     // Update password and clear reset token
     user.password = newPassword;
+    user.sessionVersion = (user.sessionVersion ?? 0) + 1;
     user.passwordResetToken = undefined;
     user.passwordResetExpires = undefined;
     await user.save();
@@ -255,6 +411,13 @@ router.post('/change-password', requireAuth, async (req, res) => {
       });
     }
 
+    if (!tf.takeAttempt(user._id)) {
+      return res.status(429).json({
+        success: false,
+        code: 'TWO_FACTOR_LOCKED',
+        message: 'Too many attempts. Try again in 15 minutes.'
+      });
+    }
     const isCurrentPasswordValid = await user.comparePassword(currentPassword);
     if (!isCurrentPasswordValid) {
       return res.status(400).json({
@@ -262,6 +425,7 @@ router.post('/change-password', requireAuth, async (req, res) => {
         message: 'Current password is incorrect'
       });
     }
+    tf.refundAttempt(user._id);
 
     const passwordValidation = validatePassword(newPassword);
     if (!passwordValidation.isValid) {
@@ -273,7 +437,10 @@ router.post('/change-password', requireAuth, async (req, res) => {
     }
 
     user.password = newPassword;
+    user.sessionVersion = (user.sessionVersion ?? 0) + 1;
     await user.save();
+    // This device stays signed in; every other session ends
+    req.session.sessionVersion = user.sessionVersion;
     await auditSelf(req, user, 'user.password_changed');
 
     res.json({
@@ -318,7 +485,7 @@ router.get('/me', requireAuth, async (req, res) => {
       // subscription is excluded for every role: it carries platform_admin-only
       // notes and billing config. /api/subscriptions/status is the filtered source.
       .populate({ path: 'company', select: '-subscription' })
-      .select('-password');
+      .select(`-password -sessionVersion ${User.TWO_FACTOR_HIDDEN_FIELDS}`);
 
     res.json({
       success: true,
@@ -335,4 +502,9 @@ router.get('/me', requireAuth, async (req, res) => {
   }
 });
 
+router.use('/two-factor', twoFactorRouter);
+
 module.exports = router;
+// Used by routes/twoFactor.js (required lazily: it is loaded by this file)
+module.exports.auditSelf = auditSelf;
+module.exports.auditFailedSignIn = auditFailedSignIn;

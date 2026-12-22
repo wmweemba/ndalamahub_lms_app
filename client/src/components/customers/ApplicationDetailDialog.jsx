@@ -14,6 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { StatusPill } from '@/components/ui/status-pill';
 import api from '@/utils/api';
 import { formatCurrency, formatDate, formatTerm } from '@/lib/format';
+import { passwordError } from '@/lib/passwordRules';
 
 const COLLATERAL_LABEL = {
     vehicle: 'Vehicle',
@@ -66,8 +67,9 @@ export function ApplicationDetailDialog({ application, open, onClose }) {
             setActionError('Choose whether to create a new customer or attach to the matched one');
             return;
         }
-        if (needsTempPassword && tempPassword.trim().length < 6) {
-            setActionError('Temporary password must be at least 6 characters long');
+        const passwordMessage = needsTempPassword ? passwordError(tempPassword) : null;
+        if (passwordMessage) {
+            setActionError(passwordMessage);
             return;
         }
 
@@ -251,11 +253,11 @@ export function ApplicationDetailDialog({ application, open, onClose }) {
                                         value={tempPassword}
                                         onChange={(e) => setTempPassword(e.target.value)}
                                         placeholder="Hand this to the customer in person"
-                                        minLength={6}
+                                        minLength={12}
                                         className="mt-1"
                                     />
                                     <p className="text-xs text-muted-foreground mt-1">
-                                        No email on file — a walk-in temporary password is required.
+                                        No email on file. A walk-in temporary password is required: at least 12 characters, with an uppercase letter, a lowercase letter, a number and a special character.
                                     </p>
                                 </div>
                             )}

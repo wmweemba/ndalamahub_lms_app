@@ -9,7 +9,7 @@ const Collateral = require('../models/Collateral');
 const LoanProduct = require('../models/LoanProduct');
 const { requireAuth, authorize } = require('../middleware/auth');
 const { isPlatformAdmin, idsEqual, clientCompanyIds } = require('../utils/tenantScope');
-const { generatePasswordResetToken } = require('../utils/auth');
+const { generatePasswordResetToken, validatePassword } = require('../utils/auth');
 const { logAudit, snapshotLoan, snapshotCollateral, snapshotUser, filledCollateralTextFields } = require('../utils/auditLog');
 
 /** Document-level access — lender-side staff of the owning tenant only. */
@@ -248,10 +248,12 @@ router.put('/:id/approve', requireAuth, authorize('lender_admin', 'lender_office
       if (application.applicant.email) {
         password = crypto.randomBytes(16).toString('hex');
       } else {
-        if (!temporaryPassword || temporaryPassword.length < 6) {
+        const tempCheck = temporaryPassword ? validatePassword(temporaryPassword) : null;
+        if (!tempCheck || !tempCheck.isValid) {
           return res.status(400).json({
             success: false,
-            message: 'temporaryPassword (min 6 characters) is required when the applicant has no email'
+            message: 'temporaryPassword is required when the applicant has no email and must meet the password rules (12+ characters)',
+            errors: tempCheck ? tempCheck.errors : undefined
           });
         }
         password = temporaryPassword;

@@ -229,6 +229,94 @@ function subscriptionNotice(adminUser, company, kind) {
   };
 }
 
+// --- Two-factor emails. No link in any of them; the code email is the only one carrying a code. ---
+const TWO_FACTOR_METHOD_LABEL = { app: 'authenticator app', email: 'email code', recovery: 'recovery code' };
+
+function twoFactorCode(user, code, lenderName, purpose) {
+  const reason = purpose === 'enable'
+    ? 'turn on email codes for your account'
+    : purpose === 'manage'
+      ? 'confirm a change to your two-factor settings'
+      : 'sign in to your account';
+  const where = lenderName ? `${escapeHtmlAttr(lenderName)} on NdalamaHub` : 'NdalamaHub';
+  return {
+    subject: 'Your NdalamaHub verification code',
+    html: layout('Your verification code', `
+      <p>Hi ${user.firstName},</p>
+      <p>Use this code to ${reason} at ${where}. It is valid for 10 minutes and works once.</p>
+      <p style="font-size:28px;letter-spacing:6px;font-weight:bold;"><strong>${code}</strong></p>
+      <p>Never share this code with anyone. NdalamaHub staff will never ask for it. If you did not ask for it, ignore this email and consider changing your password.</p>
+    `)
+  };
+}
+
+function twoFactorMethodChanged(user, method, action) {
+  const label = TWO_FACTOR_METHOD_LABEL[method] || 'two-factor method';
+  const verb = action === 'enabled' ? 'turned on' : 'turned off';
+  return {
+    subject: `Two-factor sign-in: ${label} ${verb}`,
+    html: layout('Two-factor sign-in changed', `
+      <p>Hi ${user.firstName},</p>
+      <p>The ${label} was ${verb} for your NdalamaHub account.</p>
+      <p>If this was not you, change your password now and tell your administrator.</p>
+    `)
+  };
+}
+
+function twoFactorRecoveryCodeUsed(user, codesLeft) {
+  return {
+    subject: 'A recovery code was used on your NdalamaHub account',
+    html: layout('Recovery code used', `
+      <p>Hi ${user.firstName},</p>
+      <p>A recovery code was used to sign in to your NdalamaHub account. You have ${codesLeft} recovery code${codesLeft === 1 ? '' : 's'} left.</p>
+      <p>If this was not you, change your password now and tell your administrator.</p>
+    `)
+  };
+}
+
+function twoFactorFailedSecondStep(user) {
+  return {
+    subject: 'A sign-in to your NdalamaHub account used a wrong code',
+    html: layout('Wrong sign-in code', `
+      <p>Hi ${user.firstName},</p>
+      <p>Your password was entered correctly but the sign-in code was wrong. If this wasn't you, change your password now.</p>
+    `)
+  };
+}
+
+function twoFactorRecoveryCodesRegenerated(user) {
+  return {
+    subject: 'New recovery codes were made for your NdalamaHub account',
+    html: layout('New recovery codes', `
+      <p>Hi ${user.firstName},</p>
+      <p>New recovery codes were made for your NdalamaHub account. Your old recovery codes no longer work.</p>
+      <p>If this was not you, change your password now and tell your administrator.</p>
+    `)
+  };
+}
+
+function twoFactorEmailChanged(user) {
+  return {
+    subject: 'The email address on your NdalamaHub account was changed',
+    html: layout('Email address changed', `
+      <p>Hi ${user.firstName},</p>
+      <p>The email address on your NdalamaHub account was changed, so sign-in codes by email were turned off. Your other two-step sign-in methods are unchanged.</p>
+      <p>If this was not you, tell your administrator now.</p>
+    `)
+  };
+}
+
+function twoFactorResetByAdmin(user) {
+  return {
+    subject: 'Two-step sign-in was reset on your NdalamaHub account',
+    html: layout('Two-step sign-in reset', `
+      <p>Hi ${user.firstName},</p>
+      <p>An administrator reset two-step sign-in on your NdalamaHub account. Your authenticator app, email codes and recovery codes no longer work, and you were signed out everywhere. Your password was not changed.</p>
+      <p>You may be asked to set up two-step sign-in again the next time you sign in. If you did not expect this, tell your administrator.</p>
+    `)
+  };
+}
+
 module.exports = {
   passwordReset,
   accountInvite,
@@ -241,5 +329,12 @@ module.exports = {
   ticketUpdate,
   ticketCreated,
   applicationReceived,
-  subscriptionNotice
+  subscriptionNotice,
+  twoFactorCode,
+  twoFactorMethodChanged,
+  twoFactorRecoveryCodeUsed,
+  twoFactorFailedSecondStep,
+  twoFactorRecoveryCodesRegenerated,
+  twoFactorEmailChanged,
+  twoFactorResetByAdmin
 };

@@ -102,6 +102,7 @@ router.post('/login', async (req, res) => {
         await regenerateSession(req);
         req.session.userId = user._id;
         req.session.createdAt = Date.now();
+        req.session.sessionVersion = user.sessionVersion ?? 0;
 
         await User.updateOne({ _id: user._id }, { lastLogin: new Date() });
         if (user.role !== 'borrower') await auditSelf(req, user, 'auth.signed_in');
@@ -214,6 +215,7 @@ router.post('/reset-password', async (req, res) => {
 
     // Update password and clear reset token
     user.password = newPassword;
+    user.sessionVersion = (user.sessionVersion ?? 0) + 1;
     user.passwordResetToken = undefined;
     user.passwordResetExpires = undefined;
     await user.save();
@@ -273,7 +275,10 @@ router.post('/change-password', requireAuth, async (req, res) => {
     }
 
     user.password = newPassword;
+    user.sessionVersion = (user.sessionVersion ?? 0) + 1;
     await user.save();
+    // This device stays signed in; every other session ends
+    req.session.sessionVersion = user.sessionVersion;
     await auditSelf(req, user, 'user.password_changed');
 
     res.json({
@@ -318,7 +323,7 @@ router.get('/me', requireAuth, async (req, res) => {
       // subscription is excluded for every role: it carries platform_admin-only
       // notes and billing config. /api/subscriptions/status is the filtered source.
       .populate({ path: 'company', select: '-subscription' })
-      .select('-password');
+      .select('-password -sessionVersion');
 
     res.json({
       success: true,

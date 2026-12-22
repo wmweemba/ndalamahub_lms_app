@@ -44,6 +44,8 @@ const userSchema = new mongoose.Schema({
   password: {
     type: String,
     required: [true, 'Password is required'],
+    // Kept at 6 on purpose: routes enforce the real rule (validatePassword, 12+),
+    // while fixtures and older records rely on this lower floor.
     minlength: [6, 'Password must be at least 6 characters long']
   },
   role: {
@@ -95,7 +97,12 @@ const userSchema = new mongoose.Schema({
     type: Date
   },
   passwordResetToken: String,
-  passwordResetExpires: Date
+  passwordResetExpires: Date,
+  // Raised on every password change or reset; a session carrying an older value is ended
+  sessionVersion: {
+    type: Number,
+    default: 0
+  }
 }, {
   timestamps: true
 });
@@ -145,6 +152,7 @@ userSchema.methods.toJSON = function() {
   delete user.password;
   delete user.passwordResetToken;
   delete user.passwordResetExpires;
+  delete user.sessionVersion;
   return user;
 };
 

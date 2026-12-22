@@ -135,7 +135,7 @@ router.get('/', requireAuth, authorizeMinRole('employer_hr'), async (req, res) =
     // pagination limit.
     const users = await User.find(finalFilter)
       .populate('company', 'name type')
-      .select('-password')
+      .select('-password -sessionVersion')
       .sort({ createdAt: -1 })
       .limit(2000);
 
@@ -172,7 +172,7 @@ router.get('/:id', requireAuth, async (req, res) => {
 
     const user = await User.findById(id)
       .populate('company', 'name type')
-      .select('-password');
+      .select('-password -sessionVersion');
 
     if (!user) {
       return res.status(404).json({
@@ -367,10 +367,12 @@ router.post('/', requireAuth, authorizeMinRole('employer_hr'), async (req, res) 
         }
 
         // Validate password strength
-        if (password.length < 6) {
+        const passwordCheck = validatePassword(password);
+        if (!passwordCheck.isValid) {
             return res.status(400).json({
                 success: false,
-                message: 'Password must be at least 6 characters long'
+                message: 'Password does not meet requirements',
+                errors: passwordCheck.errors
             });
         }
 
@@ -536,7 +538,11 @@ router.put('/:id/password', requireAuth, async (req, res) => {
 
     // Update password
     user.password = newPassword;
+    user.sessionVersion = (user.sessionVersion ?? 0) + 1;
     await user.save();
+    // Own change: this device stays signed in. An admin changing someone else's
+    // password leaves the admin's own session untouched.
+    if (req.user.id.toString() === id) req.session.sessionVersion = user.sessionVersion;
     await auditUser(req, user, 'user.password_changed', { changedFields: [] });
 
     res.json({
@@ -763,10 +769,12 @@ router.patch('/:id/reset-password', requireAuth, authorize(['platform_admin', 'l
     const { newPassword } = req.body;
 
     // Validate new password
-    if (!newPassword || newPassword.length < 6) {
+    const passwordValidation = validatePassword(newPassword);
+    if (!passwordValidation.isValid) {
       return res.status(400).json({
         success: false,
-        message: 'New password must be at least 6 characters long'
+        message: 'Password does not meet requirements',
+        errors: passwordValidation.errors
       });
     }
 
@@ -796,6 +804,7 @@ router.patch('/:id/reset-password', requireAuth, authorize(['platform_admin', 'l
 
     // Update password
     user.password = newPassword;
+    user.sessionVersion = (user.sessionVersion ?? 0) + 1;
     await user.save();
     await auditUser(req, user, 'user.password_reset', { changedFields: [] });
 

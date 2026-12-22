@@ -35,9 +35,14 @@ const loadUser = async (req, res, next) => {
     }
 
     try {
-        const user = await User.findById(req.session.userId).select('username role company isActive');
+        const user = await User.findById(req.session.userId).select('username role company isActive sessionVersion');
         if (!user || !user.isActive) {
             return destroyAndReject('Session invalid. Please log in again.');
+        }
+
+        // Sessions started before this field existed carry none; treat as 0
+        if ((req.session.sessionVersion ?? 0) !== (user.sessionVersion ?? 0)) {
+            return destroyAndReject('Session ended. Please log in again.');
         }
 
         req.user = {

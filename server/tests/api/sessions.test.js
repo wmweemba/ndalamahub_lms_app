@@ -97,7 +97,7 @@ describe('Session auth (Phase 25)', () => {
     const res = await agent
       .post('/api/auth/change-password')
       .set('Origin', 'https://evil-attacker.example')
-      .send({ currentPassword: PASSWORD, newPassword: 'NewPass123!' });
+      .send({ currentPassword: PASSWORD, newPassword: 'NewPass123!Ok' });
 
     expect(res.status).toBe(403);
   });
@@ -112,7 +112,7 @@ describe('Session auth (Phase 25)', () => {
     const res = await agent
       .post('/api/auth/change-password')
       .set('Origin', process.env.CORS_ORIGIN || 'http://localhost:5173')
-      .send({ currentPassword: 'WrongPassword1!', newPassword: 'NewPass123!' });
+      .send({ currentPassword: 'WrongPassword1!', newPassword: 'NewPass123!Ok' });
 
     // Origin allowed, so this reaches the handler and fails on password, not on Origin
     expect(res.status).toBe(400);

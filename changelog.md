@@ -1,4 +1,6 @@
-# 2026-12-22 (login security: two-step sign-in, one password rule; branch `build/login-security`)
+# 2026-12-22 (login security: two-step sign-in, one password rule; merged as PR #5 and live)
+
+- Live in production 2026-12-22: `TWO_FACTOR_ENC_KEY` set and backed up, `TWO_FACTOR_ENFORCED=true`, William enrolled the platform admin with the authenticator app and confirmed the second step works. No lender switch is on yet.
 
 - Walkthrough fix: the `/api/auth` per-IP limit (50 per 15 minutes) no longer counts read-only GETs. `/me` and `/two-factor/status` run on every page load, so an office sharing one IP could be locked out. Per-account limits are unchanged.
 

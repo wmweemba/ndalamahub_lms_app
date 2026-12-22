@@ -9,6 +9,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { passwordError } from '@/lib/passwordRules';
 import api from '@/utils/api';
 import { User, Mail, Phone, Shield, Building2 } from 'lucide-react';
 
@@ -85,8 +86,9 @@ export default function CreateUserDialog({ onClose, onUserCreated }) {
       return;
     }
 
-    if (formData.password.length < 6) {
-      setError('Password must be at least 6 characters long');
+    const passwordMessage = passwordError(formData.password);
+    if (passwordMessage) {
+      setError(passwordMessage);
       return;
     }
 
@@ -276,9 +278,12 @@ export default function CreateUserDialog({ onClose, onUserCreated }) {
                   value={formData.password}
                   onChange={handleChange}
                   required
-                  minLength={6}
+                  minLength={12}
                   className="mt-1"
                 />
+                <p className="text-xs text-muted-foreground mt-1">
+                  At least 12 characters, with an uppercase letter, a lowercase letter, a number and a special character.
+                </p>
               </div>
 
               <div>

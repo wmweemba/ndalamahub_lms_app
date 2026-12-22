@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import api from '@/utils/api';
+import { passwordError } from '@/lib/passwordRules';
 import { getCurrentUser } from '@/utils/roleUtils';
 
 // Username can only contain letters, numbers, underscores (server-enforced) —
@@ -22,7 +23,12 @@ function usernameFromNrc(nrc) {
 function randomTempPassword() {
     // Only ever used for the with-email path, where the customer sets their
     // own password via the invite link and never sees this value.
-    return `Tmp${Math.random().toString(36).slice(-8)}1!`;
+    // 20 random characters plus fixed parts always meet the 12-character rule.
+    // It is still a working login until the customer resets it, so use the
+    // browser's cryptographic generator, not Math.random().
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    const random = Array.from(bytes, (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 20);
+    return `Tmp${random}1!`;
 }
 
 const initialFormData = {
@@ -61,8 +67,9 @@ export function CreateCustomerDialog({ open, onClose, onSuccess }) {
         e.preventDefault();
         setError(null);
 
-        if (!hasEmail && formData.tempPassword.length < 6) {
-            setError('Temporary password must be at least 6 characters long');
+        const passwordMessage = hasEmail ? null : passwordError(formData.tempPassword);
+        if (passwordMessage) {
+            setError(passwordMessage);
             return;
         }
 
@@ -193,11 +200,11 @@ export function CreateCustomerDialog({ open, onClose, onSuccess }) {
                                         onChange={handleChange('tempPassword')}
                                         placeholder="Hand this to the customer in person"
                                         required
-                                        minLength={6}
+                                        minLength={12}
                                         className="mt-1"
                                     />
                                     <p className="text-xs text-muted-foreground mt-1">
-                                        The customer should change this after their first login.
+                                        At least 12 characters, with an uppercase letter, a lowercase letter, a number and a special character. The customer should change this after their first login.
                                     </p>
                                 </div>
                                 <div>

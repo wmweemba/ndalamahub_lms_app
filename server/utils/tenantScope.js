@@ -68,6 +68,14 @@ async function userScopeFilter(user) {
   return { company: user.company };
 }
 
+/** Mongo filter limiting an AuditLog query. Only platform_admin and lender_admin may read it. */
+function auditScopeFilter(user) {
+  if (!user) return { _id: null };
+  if (isPlatformAdmin(user)) return {};
+  if (user.role === 'lender_admin' && user.company) return { lenderCompany: user.company };
+  return { _id: null };
+}
+
 /** Mongo filter limiting a Company query to the caller's tenant. */
 async function companyScopeFilter(user) {
   if (isPlatformAdmin(user)) return {};
@@ -122,5 +130,5 @@ module.exports = {
   clientCompanyIds, loanScopeFilter, mergeFilters,
   canReadLoan, canWriteRepayment,
   userScopeFilter, companyScopeFilter, canReadCompany,
-  canReadProduct, companyLenderId
+  canReadProduct, companyLenderId, auditScopeFilter
 };

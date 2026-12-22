@@ -5,6 +5,7 @@ const Company = require('../models/Company');
 const { requireAuth, authorize, authorizeRole, authorizeMinRole } = require('../middleware/auth');
 const { buildLenderAdminCompanyUpdate } = require('../utils/companyUpdateAllowlist');
 const { isPlatformAdmin, idsEqual, companyScopeFilter, canReadCompany, canEditLenderSettings } = require('../utils/tenantScope');
+const { logAudit, snapshotLendingRules } = require('../utils/auditLog');
 
 // @route   GET /api/companies
 // @desc    Get companies based on user role
@@ -139,7 +140,17 @@ router.put('/:id/settings', requireAuth, authorize('lender_admin', 'platform_adm
             return res.status(400).json({ success: false, message: 'Provide maxLoanAmount and/or allowMultipleLoans' });
         }
 
+        const before = snapshotLendingRules(company);
         const updated = await Company.findByIdAndUpdate(company._id, { $set }, { returnDocument: 'after' }).select('settings');
+        await logAudit({
+            req,
+            lenderCompany: company._id,
+            action: 'company.lending_rules_changed',
+            entityType: 'company',
+            entityId: company._id,
+            before,
+            after: snapshotLendingRules(updated)
+        });
         res.json({ success: true, data: { settings: updated.settings } });
     } catch (error) {
         console.error('Update lender settings error:', error);

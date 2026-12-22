@@ -10,6 +10,25 @@ const {
 } = require('../utils/auth');
 const { sendEmail } = require('../utils/email');
 const emailTemplates = require('../utils/emailTemplates');
+const { companyLenderId } = require('../utils/tenantScope');
+const { logAudit } = require('../utils/auditLog');
+
+/** Audit entry for a user acting on their own account. Platform admins are
+ * logged with no lender so a lender never sees platform staff activity. */
+async function auditSelf(req, user, action) {
+  const lenderCompany = user.role === 'platform_admin' ? null : await companyLenderId(user.company);
+  return logAudit({
+    req,
+    source: 'user',
+    performedBy: user._id,
+    performedByRole: user.role,
+    lenderCompany,
+    action,
+    entityType: 'user',
+    entityId: user._id,
+    changedFields: []
+  });
+}
 
 // Rate limiter for login attempts
 const loginRateLimiter = createRateLimiter(5, 15 * 60 * 1000); // 5 attempts per 15 minutes
@@ -48,6 +67,8 @@ router.post('/login', async (req, res) => {
         // Verify password
         const isValid = await user.comparePassword(password);
         if (!isValid) {
+            // Staff accounts only; nothing typed is stored
+            if (user.role !== 'borrower') await auditSelf(req, user, 'auth.sign_in_failed');
             return res.status(401).json({ message: 'Invalid username or password' });
         }
 
@@ -56,6 +77,7 @@ router.post('/login', async (req, res) => {
         req.session.createdAt = Date.now();
 
         await User.updateOne({ _id: user._id }, { lastLogin: new Date() });
+        if (user.role !== 'borrower') await auditSelf(req, user, 'auth.signed_in');
 
         res.json({
             user: {
@@ -168,6 +190,7 @@ router.post('/reset-password', async (req, res) => {
     user.passwordResetToken = undefined;
     user.passwordResetExpires = undefined;
     await user.save();
+    await auditSelf(req, user, 'user.password_reset');
 
     res.json({
       success: true,
@@ -224,6 +247,7 @@ router.post('/change-password', requireAuth, async (req, res) => {
 
     user.password = newPassword;
     await user.save();
+    await auditSelf(req, user, 'user.password_changed');
 
     res.json({
       success: true,

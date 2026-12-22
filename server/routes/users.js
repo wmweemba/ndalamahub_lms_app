@@ -26,8 +26,27 @@ const {
   idsEqual,
   clientCompanyIds,
   userScopeFilter,
-  mergeFilters
+  mergeFilters,
+  companyLenderId
 } = require('../utils/tenantScope');
+const { logAudit, snapshotUser, changedKeys } = require('../utils/auditLog');
+
+/** Write a user audit entry. Platform admins are logged with no lender so a
+ * lender never sees platform staff activity. Values for names, email, phone
+ * and the like are never stored: callers pass field names via changedFields. */
+async function auditUser(req, target, action, { before, after, changedFields } = {}) {
+  const lenderCompany = target.role === 'platform_admin' ? null : await companyLenderId(target.company);
+  return logAudit({
+    req,
+    lenderCompany,
+    action,
+    entityType: 'user',
+    entityId: target._id,
+    before,
+    after,
+    changedFields
+  });
+}
 
 /** Whether reqUser may act on targetUser: platform admin, same company, or
  * lender-side reqUser with targetUser in one of their client companies. */
@@ -376,6 +395,7 @@ router.post('/', requireAuth, authorizeMinRole('employer_hr'), async (req, res) 
 
         const user = new User(userData);
         const savedUser = await user.save();
+        await auditUser(req, savedUser, 'user.created', { before: null, after: snapshotUser(savedUser), changedFields: [] });
         
         // Populate company information before returning
         await savedUser.populate('company', 'name type');
@@ -426,8 +446,10 @@ router.patch('/:id/status', requireAuth, authorizeMinRole('employer_hr'), async 
       });
     }
 
+    const before = snapshotUser(user);
     user.isActive = isActive;
     await user.save();
+    await auditUser(req, user, 'user.status_changed', { before, after: snapshotUser(user) });
 
     res.json({
       success: true,
@@ -509,6 +531,7 @@ router.put('/:id/password', requireAuth, async (req, res) => {
     // Update password
     user.password = newPassword;
     await user.save();
+    await auditUser(req, user, 'user.password_changed', { changedFields: [] });
 
     res.json({
       success: true,
@@ -566,6 +589,16 @@ router.put('/:id', requireAuth, async (req, res) => {
         message: 'Access denied to this user'
       });
     }
+
+    const before = snapshotUser(user);
+    const personalBefore = {
+      firstName: user.firstName,
+      lastName: user.lastName,
+      phone: user.phone,
+      email: user.email,
+      department: user.department,
+      employeeId: user.employeeId
+    };
 
     // Update fields
     if (firstName) user.firstName = firstName;
@@ -628,6 +661,19 @@ router.put('/:id', requireAuth, async (req, res) => {
 
     await user.save();
 
+    // Field names only for personal data: values never reach the log
+    const after = snapshotUser(user);
+    const personalChanged = Object.keys(personalBefore).filter(
+      (k) => JSON.stringify(personalBefore[k] ?? null) !== JSON.stringify(user[k] ?? null)
+    );
+    const changedFields = [...new Set([...changedKeys(before, after), ...personalChanged])].sort();
+    if (changedFields.length > 0) {
+      const action = before.role !== after.role
+        ? 'user.role_changed'
+        : before.isActive !== after.isActive ? 'user.status_changed' : 'user.updated';
+      await auditUser(req, user, action, { before, after, changedFields });
+    }
+
     res.json({
       success: true,
       message: 'User updated successfully',
@@ -682,6 +728,7 @@ router.post('/:id/invite', requireAuth, authorize(['lender_admin', 'lender_offic
     user.passwordResetToken = hashedToken;
     user.passwordResetExpires = Date.now() + 7 * 24 * 60 * 60 * 1000; // 7 days
     await user.save();
+    await auditUser(req, user, 'user.invited', { changedFields: [] });
 
     const inviteUrl = `${process.env.APP_URL}/reset-password?token=${resetToken}`;
     void sendEmail({ to: user.email, ...emailTemplates.accountInvite(user, inviteUrl) });
@@ -744,6 +791,7 @@ router.patch('/:id/reset-password', requireAuth, authorize(['platform_admin', 'l
     // Update password
     user.password = newPassword;
     await user.save();
+    await auditUser(req, user, 'user.password_reset', { changedFields: [] });
 
     res.json({
       success: true,
@@ -795,8 +843,10 @@ router.delete('/:id', requireAuth, authorizeMinRole('employer_hr'), async (req, 
 
     if (hasLoanHistory) {
       // Locked policy: users with any loan history are never hard-deleted
+      const before = snapshotUser(user);
       user.isActive = false;
       await user.save();
+      await auditUser(req, user, 'user.status_changed', { before, after: snapshotUser(user) });
       return res.json({
         success: true,
         message: 'User has loan history and was deactivated instead of deleted',
@@ -804,7 +854,9 @@ router.delete('/:id', requireAuth, authorizeMinRole('employer_hr'), async (req, 
       });
     }
 
+    const deletedSnapshot = snapshotUser(user);
     await User.findByIdAndDelete(id);
+    await auditUser(req, user, 'user.deleted', { before: deletedSnapshot, after: null, changedFields: [] });
     res.json({
       success: true,
       message: 'User deleted successfully',

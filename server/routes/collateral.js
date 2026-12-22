@@ -11,6 +11,19 @@ const {
   isLenderSide,
   idsEqual
 } = require('../utils/tenantScope');
+const { logAudit, snapshotCollateral } = require('../utils/auditLog');
+
+const auditCollateral = (req, collateral, action, before, reason) => logAudit({
+  req,
+  lenderCompany: collateral.lenderCompany,
+  action,
+  entityType: 'collateral',
+  entityId: collateral._id,
+  loan: collateral.loan,
+  before,
+  after: snapshotCollateral(collateral),
+  reason: reason ? String(reason).slice(0, 1000) : undefined
+});
 
 /** Document-level access to a collateral record — lender-side, own tenant only. */
 function canAccessCollateral(user, collateral) {
@@ -96,6 +109,7 @@ router.post('/loans/:loanId', requireAuth, authorize('lender_admin', 'lender_off
       estimatedValue
     });
     await collateral.save();
+    await auditCollateral(req, collateral, 'collateral.added', null);
 
     res.status(201).json({ success: true, data: { collateral } });
   } catch (error) {
@@ -121,6 +135,7 @@ router.put('/:id', requireAuth, authorize('lender_admin', 'lender_officer'), asy
       return res.status(403).json({ success: false, message: 'Access denied to this collateral record' });
     }
 
+    const before = snapshotCollateral(collateral);
     const { type, otherDescription, description, estimatedValue } = req.body;
     if (type !== undefined) collateral.type = type;
     if (otherDescription !== undefined) collateral.otherDescription = otherDescription;
@@ -135,6 +150,7 @@ router.put('/:id', requireAuth, authorize('lender_admin', 'lender_officer'), asy
     }
 
     await collateral.save();
+    await auditCollateral(req, collateral, 'collateral.updated', before);
     res.json({ success: true, data: { collateral } });
   } catch (error) {
     console.error('Update collateral error:', error);
@@ -158,12 +174,14 @@ router.put('/:id/verify', requireAuth, authorize('lender_admin', 'lender_officer
       return res.status(403).json({ success: false, message: 'Access denied to this collateral record' });
     }
 
+    const before = snapshotCollateral(collateral);
     collateral.status = 'verified';
     collateral.vettedBy = req.user.id;
     collateral.vettedAt = new Date();
     collateral.vettingNotes = req.body.vettingNotes || collateral.vettingNotes;
 
     await collateral.save();
+    await auditCollateral(req, collateral, 'collateral.verified', before, req.body.vettingNotes);
     res.json({ success: true, data: { collateral } });
   } catch (error) {
     console.error('Verify collateral error:', error);
@@ -187,12 +205,14 @@ router.put('/:id/reject', requireAuth, authorize('lender_admin', 'lender_officer
       return res.status(403).json({ success: false, message: 'Access denied to this collateral record' });
     }
 
+    const before = snapshotCollateral(collateral);
     collateral.status = 'rejected';
     collateral.vettedBy = req.user.id;
     collateral.vettedAt = new Date();
     collateral.vettingNotes = req.body.vettingNotes || collateral.vettingNotes;
 
     await collateral.save();
+    await auditCollateral(req, collateral, 'collateral.rejected', before, req.body.vettingNotes);
     res.json({ success: true, data: { collateral } });
   } catch (error) {
     console.error('Reject collateral error:', error);
@@ -216,6 +236,7 @@ router.put('/:id/letter-of-sale', requireAuth, authorize('lender_admin', 'lender
       return res.status(403).json({ success: false, message: 'Access denied to this collateral record' });
     }
 
+    const before = snapshotCollateral(collateral);
     const { onFile, reference } = req.body;
     collateral.letterOfSale = {
       onFile: onFile !== undefined ? !!onFile : true,
@@ -225,6 +246,7 @@ router.put('/:id/letter-of-sale', requireAuth, authorize('lender_admin', 'lender
     };
 
     await collateral.save();
+    await auditCollateral(req, collateral, 'collateral.letter_of_sale', before);
     res.json({ success: true, data: { collateral } });
   } catch (error) {
     console.error('Record letter of sale error:', error);

@@ -10,6 +10,7 @@ const LoanProduct = require('../models/LoanProduct');
 const { requireAuth, authorize } = require('../middleware/auth');
 const { isPlatformAdmin, idsEqual, clientCompanyIds } = require('../utils/tenantScope');
 const { generatePasswordResetToken } = require('../utils/auth');
+const { logAudit, snapshotLoan, snapshotCollateral, snapshotUser } = require('../utils/auditLog');
 
 /** Document-level access — lender-side staff of the owning tenant only. */
 function canAccessApplication(user, application) {
@@ -160,6 +161,17 @@ router.put('/:id/reject', requireAuth, authorize('lender_admin', 'lender_officer
     application.status = 'rejected';
     application.review = { by: req.user.id, at: new Date(), notes: reason.trim() };
     await application.save();
+
+    await logAudit({
+      req,
+      lenderCompany: application.lenderCompany,
+      action: 'application.rejected',
+      entityType: 'application',
+      entityId: application._id,
+      before: { status: 'pending' },
+      after: { status: 'rejected' },
+      reason: reason.trim().slice(0, 1000)
+    });
 
     res.json({ success: true, data: { application } });
   } catch (error) {
@@ -319,6 +331,58 @@ router.put('/:id/approve', requireAuth, authorize('lender_admin', 'lender_office
     application.createdUser = borrower._id;
     application.createdLoan = loan._id;
     await application.save();
+
+    // Logged only after the final save, so an unwound approval writes nothing.
+    // Each entry is written as its own record; none of them can fail the request.
+    const lenderId = lenderCompany._id;
+    await logAudit({
+      req,
+      lenderCompany: lenderId,
+      action: 'application.approved',
+      entityType: 'application',
+      entityId: application._id,
+      loan: loan._id,
+      before: { status: 'pending' },
+      after: { status: 'approved' },
+      reason: notes ? String(notes).slice(0, 1000) : undefined,
+      meta: { attachedToExistingBorrower: !created.user }
+    });
+    if (created.user) {
+      await logAudit({
+        req,
+        lenderCompany: lenderId,
+        action: 'user.created',
+        entityType: 'user',
+        entityId: borrower._id,
+        before: null,
+        after: snapshotUser(borrower),
+        changedFields: [],
+        meta: { viaApplication: application._id }
+      });
+    }
+    await logAudit({
+      req,
+      lenderCompany: lenderId,
+      action: 'loan.created',
+      entityType: 'loan',
+      entityId: loan._id,
+      loan: loan._id,
+      before: null,
+      after: snapshotLoan(loan),
+      meta: { viaApplication: application._id }
+    });
+    if (collateral) {
+      await logAudit({
+        req,
+        lenderCompany: lenderId,
+        action: 'collateral.added',
+        entityType: 'collateral',
+        entityId: collateral._id,
+        loan: loan._id,
+        before: null,
+        after: snapshotCollateral(collateral)
+      });
+    }
 
     res.json({
       success: true,

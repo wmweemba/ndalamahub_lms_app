@@ -4,6 +4,9 @@ process.env.RESEND_API_KEY = 'test-key-not-real';
 
 jest.mock('../../utils/email', () => ({ sendEmail: jest.fn() }));
 
+// Several tests run 20+ bcrypt logins; under a loaded full-suite run they need more than the default.
+jest.setTimeout(90000);
+
 const request = require('supertest');
 const app = require('../../app');
 const db = require('../helpers/db');

@@ -13,7 +13,7 @@
   - After B3: email-code send for settings (`manage` purpose), failed-code notice and daily cap, wrong-key handling (503, no attempt spent), recovery-code race closed with conditional updates, audit for regenerated codes.
   - After B4: found and fixed a **pre-existing bypass in `server/routes/users.js`**: self-checks compared the raw `:id` param, so an uppercase id skipped the current-password and self-block checks. They now compare loaded ids.
 - **Operations**: see `docs/PRODUCTION_RUNBOOK.md` section 7 (key backup, rollout order, lost phone). The key must be backed up outside Coolify and moves with any hosting change. In-memory limits and the 60-second switch cache assume one server instance.
-- **Verified**: server 65 suites, 847 tests; client lint, build and 38 files, 195 tests; pnpm audit clean in root, server and client.
+- **Verified**: server 66 suites, 849 tests; client lint, build and 38 files, 195 tests; pnpm audit clean in root, server and client.
 
 # 2026-12-22 (audit log: who changed what; merged and deployed as PR #4)
 

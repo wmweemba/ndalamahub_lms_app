@@ -69,6 +69,24 @@ function auditFailedSignIn(req, user, stage, method) {
 // Rate limiter for login attempts
 const loginRateLimiter = createRateLimiter(5, 15 * 60 * 1000); // 5 attempts per 15 minutes
 
+// Per-account limit on the password step: 20 failures per 15 minutes per username, whatever the IP.
+// Counted on failure only and cleared on success (in memory, single process).
+const ACCOUNT_FAIL_MAX = 20;
+const ACCOUNT_FAIL_WINDOW_MS = 15 * 60 * 1000;
+const accountFailures = new Map(); // lowercased username -> [timestamps]
+function liveAccountFailures(key) {
+    const now = Date.now();
+    const live = (accountFailures.get(key) || []).filter((t) => now - t < ACCOUNT_FAIL_WINDOW_MS);
+    if (live.length) accountFailures.set(key, live); else accountFailures.delete(key);
+    return live;
+}
+const accountLocked = (key) => liveAccountFailures(key).length >= ACCOUNT_FAIL_MAX;
+function recordAccountFailure(key) {
+    const live = liveAccountFailures(key);
+    live.push(Date.now());
+    accountFailures.set(key, live);
+}
+
 // Regenerate the session (mitigates session fixation) and return a promise
 const regenerateSession = (req) => new Promise((resolve, reject) => {
   req.session.regenerate((err) => (err ? reject(err) : resolve()));
@@ -90,19 +108,28 @@ router.post('/login', async (req, res) => {
             return res.status(429).json({ message: 'Too many login attempts. Please try again in 15 minutes.' });
         }
 
+        const accountKey = String(username || '').toLowerCase();
+        if (accountLocked(accountKey)) {
+            return res.status(429).json({ message: 'Too many login attempts. Please try again in 15 minutes.' });
+        }
+
         // Find user by username
         const user = await User.findOne({ username });
         if (!user) {
+            recordAccountFailure(accountKey);
             return res.status(401).json({ message: 'Invalid username or password' });
         }
 
         if (!user.isActive) {
+            recordAccountFailure(accountKey);
             return res.status(401).json({ message: 'Invalid username or password' });
         }
 
         // Verify password
         const isValid = await user.comparePassword(password);
+        if (isValid) accountFailures.delete(accountKey);
         if (!isValid) {
+            recordAccountFailure(accountKey);
             // Staff accounts only; nothing typed is stored
             if (user.role !== 'borrower') void auditFailedSignIn(req, user);
             return res.status(401).json({ message: 'Invalid username or password' });
@@ -384,6 +411,13 @@ router.post('/change-password', requireAuth, async (req, res) => {
       });
     }
 
+    if (!tf.takeAttempt(user._id)) {
+      return res.status(429).json({
+        success: false,
+        code: 'TWO_FACTOR_LOCKED',
+        message: 'Too many attempts. Try again in 15 minutes.'
+      });
+    }
     const isCurrentPasswordValid = await user.comparePassword(currentPassword);
     if (!isCurrentPasswordValid) {
       return res.status(400).json({
@@ -391,6 +425,7 @@ router.post('/change-password', requireAuth, async (req, res) => {
         message: 'Current password is incorrect'
       });
     }
+    tf.refundAttempt(user._id);
 
     const passwordValidation = validatePassword(newPassword);
     if (!passwordValidation.isValid) {

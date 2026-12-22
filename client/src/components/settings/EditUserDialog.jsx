@@ -73,7 +73,7 @@ export default function EditUserDialog({ user, onClose, onUserUpdated }) {
   const isSelf = !!currentUser && String(user._id) === String(currentUser.id || currentUser._id);
   // Changing your own address needs your current password (server-enforced)
   const changingOwnEmail =
-    isSelf && formData.email.trim().toLowerCase() !== String(user.email || '').toLowerCase();
+    isSelf && formData.email.trim().toLowerCase() !== String(user.email || '').trim().toLowerCase();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -104,7 +104,7 @@ export default function EditUserDialog({ user, onClose, onUserUpdated }) {
         onUserUpdated(response.data.data);
       }
     } catch (err) {
-      if (err.response?.data?.code === 'PASSWORD_INCORRECT') {
+      if (err.response?.data?.code === 'PASSWORD_INCORRECT' && changingOwnEmail) {
         setOwnPassword('');
         setOwnPasswordError('Your current password is not correct');
       } else {

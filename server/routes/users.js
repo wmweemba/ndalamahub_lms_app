@@ -533,6 +533,13 @@ router.put('/:id/password', requireAuth, async (req, res) => {
         });
       }
 
+      if (!takeAttempt(user._id)) {
+        return res.status(429).json({
+          success: false,
+          code: 'TWO_FACTOR_LOCKED',
+          message: 'Too many attempts. Try again in 15 minutes.'
+        });
+      }
       const isCurrentPasswordValid = await user.comparePassword(currentPassword);
       if (!isCurrentPasswordValid) {
         return res.status(400).json({
@@ -540,6 +547,7 @@ router.put('/:id/password', requireAuth, async (req, res) => {
           message: 'Current password is incorrect'
         });
       }
+      refundAttempt(user._id);
     }
 
     // Validate new password
@@ -644,7 +652,8 @@ router.put('/:id', requireAuth, async (req, res) => {
     // Email update with validation
     const oldEmail = user.email;
     let emailChanged = false;
-    if (email && email !== user.email) {
+    const normalisedEmail = email ? String(email).trim().toLowerCase() : '';
+    if (normalisedEmail && normalisedEmail !== String(user.email || '').trim().toLowerCase()) {
       // Changing your own address needs your current password, so a stolen session can't redirect codes and reset links
       if (isSelf(req, user)) {
         if (!takeAttempt(user._id)) {
@@ -662,21 +671,21 @@ router.put('/:id', requireAuth, async (req, res) => {
         }
         refundAttempt(user._id);
       }
-      if (!validateEmail(email)) {
+      if (!validateEmail(normalisedEmail)) {
         return res.status(400).json({
           success: false,
           message: 'Please provide a valid email address'
         });
       }
 
-      const existingUser = await User.findOne({ email: email.toLowerCase() });
+      const existingUser = await User.findOne({ email: normalisedEmail });
       if (existingUser) {
         return res.status(400).json({
           success: false,
           message: 'User with this email already exists'
         });
       }
-      user.email = email.toLowerCase();
+      user.email = normalisedEmail;
       emailChanged = true;
     }
 

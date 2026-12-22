@@ -5,6 +5,7 @@ import {
     DialogContent,
     DialogHeader,
     DialogTitle,
+    DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -16,7 +17,7 @@ import { getCurrentUser, ROLES } from '@/utils/roleUtils';
 const SELECT_CLASSES =
     'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
 
-export function EditCompanyDialog({ company, open, onClose, onSuccess }) {
+export function EditCompanyDialog({ company, open, onClose, onSuccess, onSecurityChange }) {
     const currentUser = getCurrentUser();
     const isPlatformAdmin = currentUser?.role === ROLES.PLATFORM_ADMIN;
     const isOwnLender =
@@ -50,6 +51,9 @@ export function EditCompanyDialog({ company, open, onClose, onSuccess }) {
     const [lenderCompanies, setLenderCompanies] = useState([]);
     const [loading, setLoading] = useState(false);
     const [loadingLenders, setLoadingLenders] = useState(false);
+    const [requireTwoFactor, setRequireTwoFactor] = useState(false);
+    const [pendingTwoFactor, setPendingTwoFactor] = useState(null); // true/false being confirmed
+    const [savingTwoFactor, setSavingTwoFactor] = useState(false);
 
     // Load company data when component opens
     useEffect(() => {
@@ -75,6 +79,7 @@ export function EditCompanyDialog({ company, open, onClose, onSuccess }) {
                     website: company.contactInfo?.website || ''
                 }
             });
+            setRequireTwoFactor(!!company.security?.requireTwoFactor);
             fetchLenderCompanies();
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -90,6 +95,27 @@ export function EditCompanyDialog({ company, open, onClose, onSuccess }) {
             console.error('Failed to fetch lender companies:', err);
         } finally {
             setLoadingLenders(false);
+        }
+    };
+
+    const confirmTwoFactorChange = async () => {
+        setSavingTwoFactor(true);
+        try {
+            await api.put(`/companies/${company._id}/security`, { requireTwoFactor: pendingTwoFactor });
+            setRequireTwoFactor(pendingTwoFactor);
+            toast.success(
+                pendingTwoFactor
+                    ? 'Two-step sign-in is now required for staff'
+                    : 'Two-step sign-in is no longer required for staff'
+            );
+            setPendingTwoFactor(null);
+            // Refresh the list without closing, so unsaved edits to other fields stay.
+            onSecurityChange?.();
+        } catch (err) {
+            setPendingTwoFactor(null);
+            toast.error(err.response?.data?.message || 'Failed to change the setting');
+        } finally {
+            setSavingTwoFactor(false);
         }
     };
 
@@ -195,6 +221,28 @@ export function EditCompanyDialog({ company, open, onClose, onSuccess }) {
                                             <option value="employer">Employer-based</option>
                                             <option value="direct">Direct-to-customer</option>
                                         </select>
+                                    </div>
+                                )}
+
+                                {/* Two-step sign-in requirement - platform_admin only, lender companies only */}
+                                {company.type === 'lender' && isPlatformAdmin && (
+                                    <div>
+                                        <label className="flex items-center">
+                                            <input
+                                                type="checkbox"
+                                                role="switch"
+                                                checked={requireTwoFactor}
+                                                onChange={(e) => setPendingTwoFactor(e.target.checked)}
+                                                className="h-4 w-4 rounded border-input"
+                                            />
+                                            <span className="ml-2 text-sm text-foreground">
+                                                Require two-step sign-in for staff
+                                            </span>
+                                        </label>
+                                        <p className="text-xs text-muted-foreground mt-1">
+                                            Lender admins and officers must set up an authenticator app or
+                                            email code. Saved straight away, separate from the form below.
+                                        </p>
                                     </div>
                                 )}
 
@@ -412,6 +460,37 @@ export function EditCompanyDialog({ company, open, onClose, onSuccess }) {
                     </div>
                 </form>
             </DialogContent>
+
+            <Dialog
+                open={pendingTwoFactor !== null}
+                onOpenChange={(next) => { if (!next && !savingTwoFactor) setPendingTwoFactor(null); }}
+            >
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="text-base font-medium">
+                            {pendingTwoFactor ? 'Require two-step sign-in?' : 'Stop requiring two-step sign-in?'}
+                        </DialogTitle>
+                    </DialogHeader>
+                    <p className="text-sm text-muted-foreground">
+                        {pendingTwoFactor
+                            ? `Staff at ${company.name} who have not set it up will be asked to at their next request.`
+                            : `Staff at ${company.name} will no longer be forced to use it. Anyone who turned it on keeps it.`}
+                    </p>
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setPendingTwoFactor(null)}
+                            disabled={savingTwoFactor}
+                        >
+                            Cancel
+                        </Button>
+                        <Button type="button" onClick={confirmTwoFactorChange} disabled={savingTwoFactor}>
+                            {savingTwoFactor ? 'Saving...' : 'Confirm'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </Dialog>
     );
 }

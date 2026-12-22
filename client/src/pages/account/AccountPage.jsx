@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import api from '@/utils/api';
+import { passwordError } from '@/lib/passwordRules';
+import { TwoFactorCard } from '@/components/account/TwoFactorCard';
 import { getCurrentUser } from '@/utils/roleUtils';
 import { Key, Eye, EyeOff } from 'lucide-react';
 
@@ -21,8 +23,9 @@ export default function AccountPage() {
     e.preventDefault();
     setError(null);
 
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters long');
+    const ruleError = passwordError(newPassword);
+    if (ruleError) {
+      setError(ruleError);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -88,7 +91,7 @@ export default function AccountPage() {
                   type={showPassword ? 'text' : 'password'}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Min 6 characters"
+                  placeholder="At least 12 characters"
                   required
                   className="pr-10"
                 />
@@ -124,6 +127,8 @@ export default function AccountPage() {
           </form>
         </CardContent>
       </Card>
+
+      <TwoFactorCard />
     </div>
   );
 }

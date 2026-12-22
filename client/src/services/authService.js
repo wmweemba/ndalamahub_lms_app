@@ -1,16 +1,76 @@
 import api from '@/utils/api';
 import { setCurrentUser, clearCurrentUser } from '../utils/roleUtils';
 
+// Keeps the server's error code, status and resendAfter on the thrown Error so the
+// two-step screens can react to them. Never copies request data.
+const toError = (error, fallback) => {
+    const data = error.response?.data;
+    const err = new Error(data?.message || fallback);
+    err.code = data?.code;
+    err.status = error.response?.status;
+    if (typeof data?.resendAfter === 'number') err.resendAfter = data.resendAfter;
+    return err;
+};
+
+// The two-step endpoints answer 401s with TWO_FACTOR_* codes that must not be
+// treated as a lost session; skipAuthRedirect keeps the global handler out of it.
+const NO_REDIRECT = { skipAuthRedirect: true };
+
 export const authService = {
+    // Resolves to the user, or, when the account has two-step sign-in on, to
+    // { twoFactorRequired: true, methods, preferredMethod, emailHint } and no session yet.
     login: async (username, password) => {
         try {
             const response = await api.post('/auth/login', { username, password });
+            if (response.data?.twoFactorRequired) return response.data;
             const { user } = response.data;
             setCurrentUser(user);
             return user;
         } catch (error) {
-            throw new Error(error.response?.data?.message || 'Login failed');
+            throw toError(error, 'Login failed');
         }
+    },
+
+    // Second sign-in step: { method: 'app' | 'email', code } or { recoveryCode }
+    completeSecondStep: async (input) => {
+        try {
+            const response = await api.post('/auth/login/two-factor', input, NO_REDIRECT);
+            const { user } = response.data;
+            setCurrentUser(user);
+            return user;
+        } catch (error) {
+            throw toError(error, 'Could not check that code');
+        }
+    },
+
+    // Sends a sign-in code to the account's address. Resolves { sent, emailHint, resendAfter }.
+    sendSignInEmailCode: async () => {
+        try {
+            const response = await api.post('/auth/login/two-factor/email', {}, NO_REDIRECT);
+            return response.data;
+        } catch (error) {
+            throw toError(error, 'Could not send the code');
+        }
+    },
+
+    // Signed-in two-step management (account screen and forced setup). Secrets and
+    // codes pass straight through to the calling screen; nothing is cached here.
+    twoFactor: {
+        status: () => api.get('/auth/two-factor/status').then((r) => r.data),
+        appSetup: (password) =>
+            api.post('/auth/two-factor/app/setup', { password }).then((r) => r.data),
+        appEnable: (code) => api.post('/auth/two-factor/app/enable', { code }).then((r) => r.data),
+        emailSetup: (password) =>
+            api.post('/auth/two-factor/email/setup', { password }).then((r) => r.data),
+        emailEnable: (code) =>
+            api.post('/auth/two-factor/email/enable', { code }).then((r) => r.data),
+        emailSend: () => api.post('/auth/two-factor/email/send').then((r) => r.data),
+        disable: (method, password, code) =>
+            api.post('/auth/two-factor/disable', { method, password, code }).then((r) => r.data),
+        setPreferred: (method) =>
+            api.put('/auth/two-factor/preferred', { method }).then((r) => r.data),
+        newRecoveryCodes: (password, code) =>
+            api.post('/auth/two-factor/recovery-codes', { password, code }).then((r) => r.data)
     },
 
     logout: async () => {
@@ -53,3 +113,5 @@ export const authService = {
         }
     }
 };
+
+export { toError as twoFactorError };

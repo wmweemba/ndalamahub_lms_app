@@ -244,6 +244,7 @@ export function CompaniesPage() {
                     setSelectedCompany(null);
                     invalidateCompanies();
                 }}
+                onSecurityChange={invalidateCompanies}
             />
         </div>
     );

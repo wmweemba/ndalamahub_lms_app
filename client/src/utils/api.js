@@ -27,6 +27,24 @@ api.interceptors.response.use(
             return Promise.reject(error);
         }
 
+        // A 403 TWO_FACTOR_SETUP_REQUIRED means this user must turn on two-step
+        // sign-in before using anything else — send them to the setup screen.
+        // The /auth/* calls the setup screen itself makes are never refused with
+        // this code, so there is no loop.
+        if (error.response?.status === 403 && error.response?.data?.code === 'TWO_FACTOR_SETUP_REQUIRED') {
+            if (window.location.pathname !== '/two-factor-setup') {
+                window.location.href = '/two-factor-setup';
+            }
+            return Promise.reject(error);
+        }
+
+        // 401s from the sign-in second step (TWO_FACTOR_INVALID / TWO_FACTOR_EXPIRED)
+        // are the sign-in screen's to handle: it shows the message or goes back to
+        // the password. They are not a lost session.
+        if (error.response?.status === 401 && String(error.response?.data?.code || '').startsWith('TWO_FACTOR_')) {
+            return Promise.reject(error);
+        }
+
         // A 401 means the session is gone (never logged in, logged out
         // elsewhere, or deactivated mid-session) — clear the cache and bounce
         // to login. skipAuthRedirect is set by roleUtils.ensureHydrated()'s

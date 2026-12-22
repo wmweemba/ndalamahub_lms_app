@@ -4,6 +4,7 @@ const request = require('supertest');
 const app = require('../../app');
 const LoanProduct = require('../../models/LoanProduct');
 const Collateral = require('../../models/Collateral');
+const AuditLog = require('../../models/AuditLog');
 const db = require('../helpers/db');
 const { seedTwoTenants, createUser, createLoan } = require('../helpers/fixtures');
 const { authHeader } = require('../helpers/tokens');
@@ -230,6 +231,41 @@ describe('Phase 21 — collateral register', () => {
         .set(await authHeader(fx.employerHrA))
         .send({});
       expect(approved.status).toBe(200);
+    });
+  });
+
+  describe('audit log keeps typed text out', () => {
+    it('updating description lists the field name only, never the text', async () => {
+      const create = await request(app)
+        .post(`/api/collateral/loans/${fx.loanA_pending._id}`)
+        .set(await authHeader(fx.lenderOfficerA))
+        .send({ type: 'vehicle', description: 'Toyota owner NRC 424242/10/1', estimatedValue: 50000 });
+      expect(create.status).toBe(201);
+      const id = create.body.data.collateral._id;
+      const [added] = await AuditLog.find({ entityId: id, action: 'collateral.added' }).lean();
+      expect(added.changedFields).toContain('description');
+      expect(JSON.stringify(added)).not.toContain('424242/10/1');
+      expect(JSON.stringify(added)).not.toContain('Toyota owner');
+
+      const upd = await request(app)
+        .put(`/api/collateral/${id}`)
+        .set(await authHeader(fx.lenderOfficerA))
+        .send({ description: 'Nissan, seller NRC 565656/10/1' });
+      expect(upd.status).toBe(200);
+      const [row] = await AuditLog.find({ entityId: id, action: 'collateral.updated' }).lean();
+      expect(row.changedFields).toContain('description');
+      expect(JSON.stringify(row)).not.toContain('565656/10/1');
+      expect(JSON.stringify(row)).not.toContain('Nissan');
+
+      const ver = await request(app)
+        .put(`/api/collateral/${id}/verify`)
+        .set(await authHeader(fx.lenderOfficerA))
+        .send({ vettingNotes: 'Checked, NRC 676767/10/1' });
+      expect(ver.status).toBe(200);
+      const [vrow] = await AuditLog.find({ entityId: id, action: 'collateral.verified' }).lean();
+      expect(vrow.meta.noteAdded).toBe(true);
+      expect(vrow.changedFields).toContain('vettingNotes');
+      expect(JSON.stringify(vrow)).not.toContain('676767/10/1');
     });
   });
 });

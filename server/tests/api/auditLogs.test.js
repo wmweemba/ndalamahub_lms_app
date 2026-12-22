@@ -40,14 +40,14 @@ describe('Audit log API (A4)', () => {
       await seed({
         action: i % 2 ? 'loan.approved' : 'loan.rejected',
         createdAt: new Date(Date.UTC(2026, 0, 1, 10, 0, i)),
-        reason: `A-${i}`
+        meta: { tag: `A-${i}`, ...(i === 0 ? { noteAdded: true } : {}) }
       });
     }
-    await seed({ lenderCompany: fx.lenderB._id, entityId: fx.loanB._id, loan: fx.loanB._id, performedBy: fx.lenderAdminB._id, reason: 'B-0' });
-    await seed({ lenderCompany: fx.lenderB._id, entityId: fx.loanB._id, loan: fx.loanB._id, performedBy: fx.lenderAdminB._id, reason: 'B-1' });
+    await seed({ lenderCompany: fx.lenderB._id, entityId: fx.loanB._id, loan: fx.loanB._id, performedBy: fx.lenderAdminB._id, meta: { tag: 'B-0', noteAdded: true } });
+    await seed({ lenderCompany: fx.lenderB._id, entityId: fx.loanB._id, loan: fx.loanB._id, performedBy: fx.lenderAdminB._id, meta: { tag: 'B-1' } });
     // a row on 2026-03-10 at 23:30 Lusaka (21:30 UTC) and one at 00:30 Lusaka on the 11th
-    await seed({ createdAt: new Date('2026-03-10T21:30:00Z'), reason: 'late-10' });
-    await seed({ createdAt: new Date('2026-03-10T22:30:00Z'), reason: 'early-11' });
+    await seed({ createdAt: new Date('2026-03-10T21:30:00Z'), meta: { tag: 'late-10' } });
+    await seed({ createdAt: new Date('2026-03-10T22:30:00Z'), meta: { tag: 'early-11' } });
   }, 120000);
   afterAll(async () => { await db.disconnect(); });
 
@@ -111,9 +111,9 @@ describe('Audit log API (A4)', () => {
     it('to covers the whole day in Africa/Lusaka', async () => {
       const res = await get('/api/audit-logs?from=2026-03-10&to=2026-03-10&limit=100', fx.lenderAdminA);
       expect(res.status).toBe(200);
-      expect(res.body.data.entries.map((e) => e.reason)).toEqual(['late-10']);
+      expect(res.body.data.entries.map((e) => e.meta.tag)).toEqual(['late-10']);
       const next = await get('/api/audit-logs?from=2026-03-11&to=2026-03-11', fx.lenderAdminA);
-      expect(next.body.data.entries.map((e) => e.reason)).toEqual(['early-11']);
+      expect(next.body.data.entries.map((e) => e.meta.tag)).toEqual(['early-11']);
     });
 
     it.each([
@@ -217,12 +217,13 @@ describe('Audit log API (A4)', () => {
       const header = ws.getRow(1).values.slice(1);
       expect(header).toEqual([
         'Date and time (Africa/Lusaka)', 'Person', 'Role', 'Action', 'Record',
-        'Changed fields', 'Reason', 'Before', 'After'
+        'Changed fields', 'Note added', 'Before', 'After'
       ]);
-      const reasons = [];
-      ws.eachRow((row, n) => { if (n > 1) reasons.push(row.getCell(7).value); });
-      expect(reasons).not.toContain('B-0');
-      expect(reasons).toContain('A-0');
+      const notes = [];
+      ws.eachRow((row, n) => { if (n > 1) notes.push(row.getCell(7).value); });
+      // Lender A has one noteAdded row (A-0); B's noteAdded row must not appear.
+      expect(notes.filter((v) => v === 'Yes')).toHaveLength(1);
+      expect(notes.filter((v) => v && v !== 'Yes')).toHaveLength(0);
     });
 
     it('applies filters and returns 400 for bad ones', async () => {

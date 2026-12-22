@@ -11,9 +11,13 @@ const {
   isLenderSide,
   idsEqual
 } = require('../utils/tenantScope');
-const { logAudit, snapshotCollateral } = require('../utils/auditLog');
+const {
+  logAudit, snapshotCollateral, changedKeys, collateralTextValues, changedCollateralTextFields, filledCollateralTextFields
+} = require('../utils/auditLog');
 
-const auditCollateral = (req, collateral, action, before, reason) => logAudit({
+// textBefore: collateralTextValues() captured before the change (omit for a new record).
+// Text values are compared in memory; only the field names reach the log.
+const auditCollateral = (req, collateral, action, before, reason, textBefore) => logAudit({
   req,
   lenderCompany: collateral.lenderCompany,
   action,
@@ -22,7 +26,13 @@ const auditCollateral = (req, collateral, action, before, reason) => logAudit({
   loan: collateral.loan,
   before,
   after: snapshotCollateral(collateral),
-  reason: reason ? String(reason).slice(0, 1000) : undefined
+  changedFields: Array.from(new Set([
+    ...changedKeys(before, snapshotCollateral(collateral)),
+    ...(textBefore
+      ? changedCollateralTextFields(textBefore, collateralTextValues(collateral))
+      : filledCollateralTextFields(collateral))
+  ])).sort(),
+  reason
 });
 
 /** Document-level access to a collateral record — lender-side, own tenant only. */
@@ -136,6 +146,7 @@ router.put('/:id', requireAuth, authorize('lender_admin', 'lender_officer'), asy
     }
 
     const before = snapshotCollateral(collateral);
+    const textBefore = collateralTextValues(collateral);
     const { type, otherDescription, description, estimatedValue } = req.body;
     if (type !== undefined) collateral.type = type;
     if (otherDescription !== undefined) collateral.otherDescription = otherDescription;
@@ -150,7 +161,7 @@ router.put('/:id', requireAuth, authorize('lender_admin', 'lender_officer'), asy
     }
 
     await collateral.save();
-    await auditCollateral(req, collateral, 'collateral.updated', before);
+    await auditCollateral(req, collateral, 'collateral.updated', before, undefined, textBefore);
     res.json({ success: true, data: { collateral } });
   } catch (error) {
     console.error('Update collateral error:', error);
@@ -175,13 +186,14 @@ router.put('/:id/verify', requireAuth, authorize('lender_admin', 'lender_officer
     }
 
     const before = snapshotCollateral(collateral);
+    const textBefore = collateralTextValues(collateral);
     collateral.status = 'verified';
     collateral.vettedBy = req.user.id;
     collateral.vettedAt = new Date();
     collateral.vettingNotes = req.body.vettingNotes || collateral.vettingNotes;
 
     await collateral.save();
-    await auditCollateral(req, collateral, 'collateral.verified', before, req.body.vettingNotes);
+    await auditCollateral(req, collateral, 'collateral.verified', before, req.body.vettingNotes, textBefore);
     res.json({ success: true, data: { collateral } });
   } catch (error) {
     console.error('Verify collateral error:', error);
@@ -206,13 +218,14 @@ router.put('/:id/reject', requireAuth, authorize('lender_admin', 'lender_officer
     }
 
     const before = snapshotCollateral(collateral);
+    const textBefore = collateralTextValues(collateral);
     collateral.status = 'rejected';
     collateral.vettedBy = req.user.id;
     collateral.vettedAt = new Date();
     collateral.vettingNotes = req.body.vettingNotes || collateral.vettingNotes;
 
     await collateral.save();
-    await auditCollateral(req, collateral, 'collateral.rejected', before, req.body.vettingNotes);
+    await auditCollateral(req, collateral, 'collateral.rejected', before, req.body.vettingNotes, textBefore);
     res.json({ success: true, data: { collateral } });
   } catch (error) {
     console.error('Reject collateral error:', error);
@@ -237,6 +250,7 @@ router.put('/:id/letter-of-sale', requireAuth, authorize('lender_admin', 'lender
     }
 
     const before = snapshotCollateral(collateral);
+    const textBefore = collateralTextValues(collateral);
     const { onFile, reference } = req.body;
     collateral.letterOfSale = {
       onFile: onFile !== undefined ? !!onFile : true,
@@ -246,7 +260,7 @@ router.put('/:id/letter-of-sale', requireAuth, authorize('lender_admin', 'lender
     };
 
     await collateral.save();
-    await auditCollateral(req, collateral, 'collateral.letter_of_sale', before);
+    await auditCollateral(req, collateral, 'collateral.letter_of_sale', before, undefined, textBefore);
     res.json({ success: true, data: { collateral } });
   } catch (error) {
     console.error('Record letter of sale error:', error);

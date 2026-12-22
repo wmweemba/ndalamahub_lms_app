@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders, seedUser } from '@/test/utils';
 import ActivityLog from './ActivityLog';
 import SettingsPage from '@/pages/settings/SettingsPage';
@@ -32,6 +32,25 @@ describe('ActivityLog', () => {
     expect(screen.getByText('Automatic marked a loan overdue on LN20260002')).toBeInTheDocument();
     expect(screen.getByText('sam new.thing')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Export to Excel' })).toBeInTheDocument();
+  });
+
+  it('shows "A note was added" for noteAdded and never renders reason text', async () => {
+    getMock.mockResolvedValue(page([
+      {
+        _id: 'n1', source: 'user', action: 'loan.approved', entityType: 'loan', performedBy: { username: 'amy' },
+        loan: { loanNumber: 'LN20260009' }, meta: { noteAdded: true }, changedFields: [], createdAt: '2026-12-01T10:00:00.000Z',
+      },
+      {
+        _id: 'n2', source: 'user', action: 'loan.rejected', entityType: 'loan', performedBy: { username: 'bob' },
+        loan: { loanNumber: 'LN20260010' }, reason: 'old typed text', createdAt: '2026-12-01T11:00:00.000Z',
+      },
+    ]));
+    render(renderWithProviders(<ActivityLog />).ui);
+    const buttons = await screen.findAllByRole('button', { name: 'Show details' });
+    fireEvent.click(buttons[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /Show details|Hide details/ }).find((b) => b.getAttribute('aria-expanded') === 'false'));
+    expect(screen.getAllByText('A note was added')).toHaveLength(2);
+    expect(screen.queryByText(/old typed text/)).not.toBeInTheDocument();
   });
 
   it('shows the empty state', async () => {

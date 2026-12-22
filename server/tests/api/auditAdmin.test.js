@@ -304,26 +304,30 @@ describe('Audit log: admin changes', () => {
 
     it('approval records the application, borrower, loan and collateral', async () => {
       const stored = await submit('directco', '555001/10/1', 'a1@example.com');
-      const res = await request(app).put(`/api/customer-applications/${stored._id}/approve`).set(await authHeader(admin)).send({ notes: 'ok' });
+      const res = await request(app).put(`/api/customer-applications/${stored._id}/approve`).set(await authHeader(admin)).send({ notes: 'ok, NRC 987654/10/1' });
       expect(res.status).toBe(200);
 
       const loanId = res.body.data.loan._id;
       const rows = await one({ $or: [{ entityId: stored._id }, { loan: loanId }, { entityId: res.body.data.user._id }] });
       expect(rows.map((r) => r.action).sort()).toEqual(['application.approved', 'collateral.added', 'loan.created', 'user.created']);
+      expect(JSON.stringify(rows)).not.toContain('987654/10/1');
+      expect(rows.find((r) => r.action === 'application.approved').meta.noteAdded).toBe(true);
       rows.forEach((r) => expect(String(r.lenderCompany)).toBe(String(direct._id)));
       const created = rows.find((r) => r.action === 'user.created');
       expect(JSON.stringify(created)).not.toContain('Chanda');
       expect(JSON.stringify(created)).not.toContain('555001');
     });
 
-    it('rejection records the notes', async () => {
+    it('rejection records that a note was added, not its text', async () => {
       const stored = await submit('directco', '555002/10/1', 'a2@example.com');
-      const res = await request(app).put(`/api/customer-applications/${stored._id}/reject`).set(await authHeader(admin)).send({ reason: 'Incomplete' });
+      const res = await request(app).put(`/api/customer-applications/${stored._id}/reject`).set(await authHeader(admin)).send({ reason: 'Incomplete, NRC 111222/10/1' });
       expect(res.status).toBe(200);
       const rows = await one({ entityId: stored._id });
       expect(rows).toHaveLength(1);
       expect(rows[0].action).toBe('application.rejected');
-      expect(rows[0].reason).toBe('Incomplete');
+      expect(rows[0].meta.noteAdded).toBe(true);
+      expect(JSON.stringify(rows[0])).not.toContain('Incomplete');
+      expect(JSON.stringify(rows[0])).not.toContain('111222/10/1');
     });
 
     it('an approval that unwinds writes nothing', async () => {

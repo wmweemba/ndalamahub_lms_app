@@ -10,7 +10,7 @@ const LoanProduct = require('../models/LoanProduct');
 const { requireAuth, authorize } = require('../middleware/auth');
 const { isPlatformAdmin, idsEqual, clientCompanyIds } = require('../utils/tenantScope');
 const { generatePasswordResetToken } = require('../utils/auth');
-const { logAudit, snapshotLoan, snapshotCollateral, snapshotUser } = require('../utils/auditLog');
+const { logAudit, snapshotLoan, snapshotCollateral, snapshotUser, filledCollateralTextFields } = require('../utils/auditLog');
 
 /** Document-level access — lender-side staff of the owning tenant only. */
 function canAccessApplication(user, application) {
@@ -392,7 +392,8 @@ router.put('/:id/approve', requireAuth, authorize('lender_admin', 'lender_office
         entityId: collateral._id,
         loan: loan._id,
         before: null,
-        after: snapshotCollateral(collateral)
+        after: snapshotCollateral(collateral),
+        changedFields: filledCollateralTextFields(collateral)
       });
     }
 

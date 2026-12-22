@@ -44,7 +44,8 @@ function Snapshot({ title, data, fields }) {
 /** One activity row: a sentence, the date and time under it, and an expandable before/after. */
 export function AuditEntryRow({ entry }) {
   const [open, setOpen] = useState(false);
-  const hasDetail = entry.before || entry.after || entry.reason;
+  const noteAdded = Boolean(entry.meta?.noteAdded || entry.reason);
+  const hasDetail = entry.before || entry.after || noteAdded || entry.changedFields?.length > 0;
   const Chevron = open ? ChevronDown : ChevronRight;
 
   return (
@@ -68,10 +69,13 @@ export function AuditEntryRow({ entry }) {
       </div>
       {open && hasDetail && (
         <div className="mt-3 rounded-[10px] bg-muted/50 p-3 space-y-3">
-          {entry.reason && (
+          {noteAdded && (
+            <p className="text-xs text-foreground">A note was added</p>
+          )}
+          {entry.changedFields?.length > 0 && (
             <p className="text-xs text-foreground">
-              <span className="text-muted-foreground">Reason: </span>
-              {entry.reason}
+              <span className="text-muted-foreground">Changed: </span>
+              {entry.changedFields.join(', ')}
             </p>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

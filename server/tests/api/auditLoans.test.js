@@ -49,14 +49,16 @@ describe('Audit log: loan events', () => {
     expect(row.after.status).toBe('pending_approval');
   });
 
-  it('loan.approved and loan.rejected carry the notes as reason', async () => {
+  it('loan.approved and loan.rejected record that a note was added, never its text', async () => {
     const res = await request(app)
       .put(`/api/loans/${fx.loanA_pending._id}/approve`)
       .set(await authHeader(fx.lenderAdminA))
-      .send({ approvalNotes: 'Looks fine' });
+      .send({ approvalNotes: 'Looks fine, NRC 123456/10/1' });
     expect(res.status).toBe(200);
     const [row] = await rows(fx.loanA_pending._id, 'loan.approved');
-    expect(row.reason).toBe('Looks fine');
+    expect(row.meta.noteAdded).toBe(true);
+    expect(JSON.stringify(row)).not.toContain('Looks fine');
+    expect(JSON.stringify(row)).not.toContain('123456/10/1');
     expect(String(row.performedBy)).toBe(String(fx.lenderAdminA._id));
     expect(String(row.lenderCompany)).toBe(String(fx.lenderA._id));
     expect(row.before.status).toBe('pending_approval');
@@ -69,7 +71,8 @@ describe('Audit log: loan events', () => {
       .send({ approvalNotes: 'Too risky' });
     expect(rej.status).toBe(200);
     const [rrow] = await rows(pending._id, 'loan.rejected');
-    expect(rrow.reason).toBe('Too risky');
+    expect(rrow.meta.noteAdded).toBe(true);
+    expect(JSON.stringify(rrow)).not.toContain('Too risky');
     expect(rrow.before.status).toBe('pending_approval');
     expect(rrow.after.status).toBe('rejected');
   });
@@ -88,7 +91,7 @@ describe('Audit log: loan events', () => {
     expect(String(row.lenderCompany)).toBe(String(fx.lenderA._id));
   });
 
-  it('loan.defaulted records the reason', async () => {
+  it('loan.defaulted records that a reason was given, not its text', async () => {
     const loan = await mkLoan('active');
     const res = await request(app)
       .put(`/api/loans/${loan._id}/default`)
@@ -96,7 +99,8 @@ describe('Audit log: loan events', () => {
       .send({ reason: 'Borrower absconded' });
     expect(res.status).toBe(200);
     const [row] = await rows(loan._id, 'loan.defaulted');
-    expect(row.reason).toBe('Borrower absconded');
+    expect(row.meta.noteAdded).toBe(true);
+    expect(JSON.stringify(row)).not.toContain('Borrower absconded');
     expect(row.before.status).toBe('active');
     expect(row.after.status).toBe('defaulted');
   });

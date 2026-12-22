@@ -153,7 +153,7 @@ router.get('/export', authorize('lender_admin'), async (req, res) => {
       { header: 'Action', key: 'action', width: 28 },
       { header: 'Record', key: 'record', width: 22 },
       { header: 'Changed fields', key: 'fields', width: 28 },
-      { header: 'Reason', key: 'reason', width: 30 },
+      { header: 'Note added', key: 'noteAdded', width: 14 },
       { header: 'Before', key: 'before', width: 40 },
       { header: 'After', key: 'after', width: 40 }
     ];
@@ -167,7 +167,7 @@ router.get('/export', authorize('lender_admin'), async (req, res) => {
         action: r.action,
         record: r.loan && r.loan.loanNumber ? `${r.entityType} (loan ${r.loan.loanNumber})` : `${r.entityType} ${r.entityId}`,
         fields: (r.changedFields || []).join(', '),
-        reason: r.reason || '',
+        noteAdded: r.meta && r.meta.noteAdded ? 'Yes' : '',
         before: json(r.before),
         after: json(r.after)
       });

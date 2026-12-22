@@ -9,6 +9,7 @@
   - Lending rules.
   - Staff sign-in, both success and failure.
 - **Personal data**: for NRC, phone, email, address and names, the log stores only the field name that changed. It never stores passwords, tokens, codes or keys.
+- **Typed text**: notes (approval, rejection, default reasons) and collateral text fields are recorded only as changed (field name in `changedFields`, or `meta.noteAdded`), never their text, because they can hold personal data such as an NRC and the log is append-only. The Activity tab shows "A note was added" and the export column is "Note added".
 - **Failure handling**: entries are written after the change saves. A failed write never fails the request. It logs an error and sends a Telegram alert to the platform owner, at most once per 10 minutes.
 - **Reading**: `lender_admin` reads and exports their own lender's log at Settings > Activity. `lender_officer` sees the history of loans they can open. Employer roles and borrowers see nothing.
 - **History starts at deploy**: nothing is back-filled, so earlier changes do not appear.

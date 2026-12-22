@@ -33,7 +33,42 @@ function snapshotLoan(loan) {
 }
 
 const snapshotProduct = (product) => omitMeta(product);
-const snapshotCollateral = (collateral) => omitMeta(collateral);
+
+// Typed free text on a collateral record can hold personal data (an NRC, a
+// phone number) and the log is append-only, so it never enters a snapshot.
+const COLLATERAL_TEXT_FIELDS = ['description', 'otherDescription', 'vettingNotes', 'letterOfSale.reference'];
+
+function snapshotCollateral(collateral) {
+  const snap = omitMeta(collateral);
+  if (!snap) return null;
+  delete snap.description;
+  delete snap.otherDescription;
+  delete snap.vettingNotes;
+  if (snap.letterOfSale && typeof snap.letterOfSale === 'object') delete snap.letterOfSale.reference;
+  return snap;
+}
+
+/** Current text values, for in-memory comparison only. Never write these to the log. */
+function collateralTextValues(collateral) {
+  const obj = (collateral && toObj(collateral)) || {};
+  return {
+    description: obj.description || '',
+    otherDescription: obj.otherDescription || '',
+    vettingNotes: obj.vettingNotes || '',
+    'letterOfSale.reference': (obj.letterOfSale && obj.letterOfSale.reference) || ''
+  };
+}
+
+/** Names of text fields that differ between two collateralTextValues results. */
+function changedCollateralTextFields(beforeValues, afterValues) {
+  return COLLATERAL_TEXT_FIELDS.filter((k) => (beforeValues || {})[k] !== (afterValues || {})[k]);
+}
+
+/** Names of text fields that currently hold something. */
+function filledCollateralTextFields(collateral) {
+  const v = collateralTextValues(collateral);
+  return COLLATERAL_TEXT_FIELDS.filter((k) => v[k]);
+}
 
 function snapshotLendingRules(company) {
   if (!company) return null;
@@ -83,8 +118,9 @@ async function logAudit({
       before: before === undefined ? null : before,
       after: after === undefined ? null : after,
       changedFields: changedFields || changedKeys(before, after),
-      reason,
-      meta: meta || {}
+      // Typed notes can hold personal data and the log is append-only: record
+      // only that a note was added, never its text.
+      meta: reason && String(reason).trim() ? { ...(meta || {}), noteAdded: true } : (meta || {})
     });
     return row;
   } catch (error) {
@@ -106,5 +142,6 @@ async function logAudit({
 
 module.exports = {
   snapshotLoan, snapshotProduct, snapshotCollateral, snapshotLendingRules, snapshotUser,
-  changedKeys, logAudit
+  changedKeys, logAudit,
+  collateralTextValues, changedCollateralTextFields, filledCollateralTextFields
 };

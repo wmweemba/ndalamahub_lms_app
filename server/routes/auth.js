@@ -43,10 +43,12 @@ async function auditSelf(req, user, action, meta) {
 
 // One failed-sign-in row per user per 15 minutes (in memory, single process).
 const FAILED_AUDIT_WINDOW_MS = 15 * 60 * 1000;
-const failedAuditState = new Map(); // userId -> { at, suppressed }
-function auditFailedSignIn(req, user) {
+const failedAuditState = new Map(); // stage:userId -> { at, suppressed }
+// stage 'two_factor' (wrong second step) is throttled separately from password failures.
+// Returns the audit promise when a row is written (first failure in the window), else null.
+function auditFailedSignIn(req, user, stage, method) {
   const now = Date.now();
-  const key = String(user._id);
+  const key = `${stage || 'password'}:${String(user._id)}`;
   // Prune other users' expired keys (this user's own is read below to carry its count)
   for (const [k, v] of failedAuditState) {
     if (k !== key && now - v.at >= FAILED_AUDIT_WINDOW_MS) failedAuditState.delete(k);
@@ -58,7 +60,10 @@ function auditFailedSignIn(req, user) {
   }
   const suppressed = prev ? prev.suppressed : 0;
   failedAuditState.set(key, { at: now, suppressed: 0 });
-  return auditSelf(req, user, 'auth.sign_in_failed', suppressed ? { suppressedAttempts: suppressed } : undefined);
+  const meta = {};
+  if (stage) { meta.stage = stage; if (method) meta.method = method; }
+  if (suppressed) meta.suppressedAttempts = suppressed;
+  return auditSelf(req, user, 'auth.sign_in_failed', Object.keys(meta).length ? meta : undefined);
 }
 
 // Rate limiter for login attempts
@@ -212,17 +217,27 @@ router.post('/login/two-factor', async (req, res) => {
         res.set('Cache-Control', 'no-store');
         const user = await loadPendingUser(req);
         if (!user) return expired(res);
-        if (!tf.takeAttempt(user._id)) {
-            return res.status(429).json({ code: 'TWO_FACTOR_LOCKED', message: 'Too many attempts. Try again in 15 minutes.' });
-        }
         if (!twoFactorCrypto.isConfigured()) {
             return res.status(503).json({ message: 'Two-factor sign-in is not available right now. Please contact support.' });
+        }
+        if (tf.dailyLocked(user._id) || !tf.takeAttempt(user._id)) {
+            return res.status(429).json({ code: 'TWO_FACTOR_LOCKED', message: 'Too many attempts. Try again later.' });
         }
         const { method, code, recoveryCode } = req.body || {};
         const input = recoveryCode !== undefined ? { recoveryCode } : { method, code };
         const result = await tf.checkSecondStep(user, input);
         if (!result.ok) {
-            if (result.status === 401 && user.role !== 'borrower') await auditFailedSignIn(req, user);
+            if (result.status === 503) tf.refundAttempt(user._id); // our fault, not a guess
+            if (result.status === 401) {
+                tf.recordDailyFailure(user._id);
+                if (user.role !== 'borrower') {
+                    const written = auditFailedSignIn(req, user, 'two_factor', input.recoveryCode !== undefined ? 'recovery' : input.method);
+                    if (written) {
+                        await written;
+                        tf.notifyFailedSecondStep(user);
+                    }
+                }
+            }
             return res.status(result.status).json(result.body);
         }
         tf.refundAttempt(user._id);

@@ -11,7 +11,7 @@ const ACTIONS = [
   'application.approved', 'application.rejected',
   'user.created', 'user.updated', 'user.role_changed', 'user.status_changed', 'user.deleted', 'user.invited',
   'user.password_changed', 'user.password_reset', 'user.two_factor_enabled', 'user.two_factor_disabled',
-  'user.two_factor_reset', 'user.recovery_code_used',
+  'user.two_factor_reset', 'user.recovery_code_used', 'user.recovery_codes_regenerated',
   'auth.signed_in', 'auth.sign_in_failed',
   'company.lending_rules_changed', 'company.security_changed'
 ];

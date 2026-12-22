@@ -122,7 +122,7 @@ const userSchema = new mongoose.Schema({
       enabled: { type: Boolean, default: false },
       enabledAt: Date,
       codeHash: { type: String, select: false },
-      codePurpose: { type: String, enum: ['sign_in', 'enable'], select: false },
+      codePurpose: { type: String, enum: ['sign_in', 'enable', 'manage'], select: false },
       codeExpiresAt: { type: Date, select: false },
       codeAttempts: { type: Number, select: false },
       sentAt: { type: Date, select: false },

@@ -51,6 +51,24 @@ function refundAttempt(userId) {
   if (live && live.length) live.pop();
 }
 
+// Daily cap on failed second steps: 20 per user per 24 hours (in memory, single process).
+const DAILY_MAX = 20;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const dailyFailures = new Map(); // userId -> [timestamps]
+function liveDaily(userId) {
+  const key = String(userId);
+  const now = Date.now();
+  const live = (dailyFailures.get(key) || []).filter((t) => now - t < DAY_MS);
+  if (live.length) dailyFailures.set(key, live); else dailyFailures.delete(key);
+  return live;
+}
+const dailyLocked = (userId) => liveDaily(userId).length >= DAILY_MAX;
+function recordDailyFailure(userId) {
+  const live = liveDaily(userId);
+  live.push(Date.now());
+  dailyFailures.set(String(userId), live);
+}
+
 // auth.js owns the audit helpers; required lazily because it requires this file.
 const authHelpers = () => require('./auth');
 const auditSelf = (req, user, action, meta) => authHelpers().auditSelf(req, user, action, meta);
@@ -88,6 +106,23 @@ function notify(user, template) {
   void sendEmail({ to: user.email, ...template }).catch(() => {});
 }
 
+/** Error for a stored secret the configured key cannot open. Carries no value. */
+function keyUnavailable() {
+  console.error('[two-factor] TWO_FACTOR_ENC_KEY cannot decrypt stored secrets. Check the key matches the one the secrets were made with.');
+  const err = new Error('Two-factor secrets cannot be read');
+  err.twoFactorUnavailable = true;
+  return err;
+}
+const UNAVAILABLE_BODY = {
+  code: 'TWO_FACTOR_UNAVAILABLE',
+  message: 'Two-factor sign-in is not available right now. Use a recovery code or contact support.'
+};
+
+/** One notice per 15-minute window comes from the caller: it only calls this when a new audit row was written. */
+function notifyFailedSecondStep(user) {
+  notify(user, emailTemplates.twoFactorFailedSecondStep(user));
+}
+
 // ---------------------------------------------------------------------------
 // One-time credential checks. Each returns true only when this call consumed it.
 // ---------------------------------------------------------------------------
@@ -96,7 +131,12 @@ async function verifyAppCode(userId, code) {
   const user = await User.findById(userId).select('+twoFactor.app.secret +twoFactor.app.lastUsedStep');
   const app = user && user.twoFactor && user.twoFactor.app;
   if (!app || !app.enabled || !app.secret) return false;
-  const secret = crypto2f.decryptSecret(app.secret, userId); // throws on any failure
+  let secret;
+  try {
+    secret = crypto2f.decryptSecret(app.secret, userId);
+  } catch (e) {
+    throw keyUnavailable();
+  }
   const last = app.lastUsedStep === undefined ? null : app.lastUsedStep;
   const step = totp.verifyCode(secret, code, { now: Date.now(), lastUsedStep: last });
   if (step === null) return false;
@@ -233,9 +273,15 @@ async function checkSecondStep(user, input) {
   if (!['app', 'email'].includes(input.method) || !methods.includes(input.method)) {
     return { ok: false, status: 400, body: { message: 'That sign-in method is not available' } };
   }
-  const ok = input.method === 'app'
-    ? await verifyAppCode(id, input.code)
-    : await verifyEmailCode(id, input.code, 'sign_in');
+  let ok;
+  try {
+    ok = input.method === 'app'
+      ? await verifyAppCode(id, input.code)
+      : await verifyEmailCode(id, input.code, 'sign_in');
+  } catch (e) {
+    if (e.twoFactorUnavailable) return { ok: false, status: 503, body: UNAVAILABLE_BODY };
+    throw e;
+  }
   return ok ? { ok: true, used: input.method } : invalid();
 }
 
@@ -253,7 +299,7 @@ async function checkAnyCode(user, code) {
   }
   const tf = user.twoFactor || {};
   if (tf.app && tf.app.enabled && (await verifyAppCode(id, code))) return { used: 'app' };
-  if (tf.email && tf.email.enabled && emailAllowedFor(user) && (await verifyEmailCode(id, code, 'sign_in'))) {
+  if (tf.email && tf.email.enabled && emailAllowedFor(user) && (await verifyEmailCode(id, code, 'manage'))) {
     return { used: 'email' };
   }
   return null;
@@ -292,7 +338,7 @@ const limited = (req, res, next) => {
     return res.status(429).json({ code: 'TWO_FACTOR_LOCKED', message: 'Too many attempts. Try again in 15 minutes.' });
   }
   const userId = req.user.id;
-  res.on('finish', () => { if (res.statusCode < 400) refundAttempt(userId); });
+  res.on('finish', () => { if (res.statusCode < 400 || res.statusCode === 503) refundAttempt(userId); });
   next();
 };
 
@@ -307,6 +353,7 @@ async function passwordOk(user, password) {
 
 function serverError(res, label, error) {
   // error.message only: never the request body
+  if (error && error.twoFactorUnavailable) return res.status(503).json(UNAVAILABLE_BODY);
   console.error(`[two-factor] ${label}:`, error.message);
   return res.status(500).json({ message: 'Two-factor request failed' });
 }
@@ -372,7 +419,7 @@ router.post('/app/setup', ...guard, needsKey, limited, async (req, res) => {
 async function finishEnable(req, res, user, method, extraSet, extraFilter, extraUnset) {
   const tf = user.twoFactor;
   const otherOn = method === 'app' ? tf.email.enabled : tf.app.enabled;
-  const codes = await newCodesIfNone(user._id);
+  const candidate = await newCodesIfNone(user._id);
   const set = {
     [`twoFactor.${method}.enabled`]: true,
     [`twoFactor.${method}.enabledAt`]: new Date(Date.now()),
@@ -380,13 +427,21 @@ async function finishEnable(req, res, user, method, extraSet, extraFilter, extra
     ...extraSet
   };
   if (!otherOn) set['twoFactor.preferredMethod'] = method;
-  if (codes) set['twoFactor.recoveryCodes'] = codes.hashed;
   const updated = await User.findOneAndUpdate(
     { _id: user._id, [`twoFactor.${method}.enabled`]: { $ne: true }, ...extraFilter },
     { $set: set, ...(extraUnset ? { $unset: extraUnset } : {}), $inc: { sessionVersion: 1 } },
     { returnDocument: 'after' }
   );
   if (!updated) return wrongCode(res);
+  // Codes are set only if none exist yet, so two parallel enables can't each hand out a different set
+  let codes = null;
+  if (candidate) {
+    const won = await User.updateOne(
+      { _id: user._id, 'twoFactor.recoveryCodes.0': { $exists: false } },
+      { $set: { 'twoFactor.recoveryCodes': candidate.hashed } }
+    );
+    if (won.modifiedCount === 1) codes = candidate;
+  }
   req.session.sessionVersion = updated.sessionVersion;
   await auditSelf(req, user, 'user.two_factor_enabled', { method });
   notify(user, emailTemplates.twoFactorMethodChanged(user, method, 'enabled'));
@@ -447,6 +502,23 @@ router.post('/email/enable', ...guard, needsKey, limited, async (req, res) => {
     await finishEnable(req, res, user, 'email', {}, {}, null);
   } catch (error) {
     serverError(res, 'email enable', error);
+  }
+});
+
+// @route POST /api/auth/two-factor/email/send
+// A signed-in user asks for a code to confirm turning a method off or making new recovery codes.
+router.post('/email/send', ...guard, needsKey, async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id);
+    if (!emailAllowedFor(user) || !user.twoFactor.email.enabled) {
+      return res.status(400).json({ message: 'Email codes are not on for this account' });
+    }
+    if (!resendConfigured()) return res.status(503).json({ code: 'TWO_FACTOR_EMAIL_UNAVAILABLE', message: 'Email codes are not available right now' });
+    const issued = await issueEmailCode(user._id, 'manage');
+    if (!issued.ok) return res.status(issued.status).json(issued.body);
+    res.json({ sent: true, emailHint: emailCodes.maskEmail(user.email), resendAfter: issued.resendAfter });
+  } catch (error) {
+    serverError(res, 'email send', error);
   }
 });
 
@@ -523,6 +595,8 @@ router.post('/recovery-codes', ...guard, needsKey, limited, async (req, res) => 
     const plain = crypto2f.generateRecoveryCodes();
     await User.updateOne({ _id: user._id }, { $set: { 'twoFactor.recoveryCodes': plain.map(crypto2f.hashRecoveryCode) } });
     if (used.used === 'recovery') await afterRecoveryUse(req, user, used.codesLeft);
+    await auditSelf(req, user, 'user.recovery_codes_regenerated', { method: used.used });
+    notify(user, emailTemplates.twoFactorRecoveryCodesRegenerated(user));
     res.json({ recoveryCodes: plain });
   } catch (error) {
     serverError(res, 'recovery codes', error);
@@ -538,5 +612,8 @@ module.exports.core = {
   issueEmailCode,
   checkSecondStep,
   afterRecoveryUse,
-  emailAllowedFor
+  emailAllowedFor,
+  dailyLocked,
+  recordDailyFailure,
+  notifyFailedSecondStep
 };

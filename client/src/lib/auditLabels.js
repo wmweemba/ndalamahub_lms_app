@@ -35,6 +35,7 @@ export const ACTION_LABELS = {
   'user.two_factor_disabled': 'turned off two-step sign-in',
   'user.two_factor_reset': 'reset two-step sign-in for a user',
   'user.recovery_code_used': 'used a recovery code',
+  'user.recovery_codes_regenerated': 'made new recovery codes',
   'auth.signed_in': 'signed in',
   'auth.sign_in_failed': 'had a failed sign-in',
   'company.lending_rules_changed': 'changed the lending rules',

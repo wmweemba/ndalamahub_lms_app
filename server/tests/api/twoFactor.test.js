@@ -590,4 +590,257 @@ describe('Two-step sign-in and enrolment (B3)', () => {
       expect(ok.body.preferredMethod).toBe('app');
     });
   });
+
+  describe('after the B3 security review', () => {
+    const core = require('../../routes/twoFactor').core;
+    const wrongCodeFor = (secret) => (codeNow(secret) === '000000' ? '111111' : '000000');
+
+    async function enrolEmailUser(user) {
+      const { agent } = await login(user);
+      expect((await post(agent, `${TF}/email/setup`, { password: PASSWORD })).status).toBe(200);
+      const enable = await post(agent, `${TF}/email/enable`, { code: lastCode() });
+      expect(enable.status).toBe(200);
+      return { agent, enable };
+    }
+    const seedCode = (user, code, purpose) =>
+      User.updateOne(
+        { _id: user._id },
+        {
+          $set: {
+            'twoFactor.email.codeHash': hashEmailCode(code, user._id),
+            'twoFactor.email.codePurpose': purpose,
+            'twoFactor.email.codeExpiresAt': new Date(Date.now() + 60000),
+            'twoFactor.email.codeAttempts': 0
+          }
+        }
+      );
+
+    describe('email/send for signed-in users', () => {
+      it('sends a manage code, enforces the limits, and needs no password', async () => {
+        const user = await newUser();
+        const { agent } = await enrolEmailUser(user);
+        await clearCooldown(user);
+        sendEmail.mockClear();
+        const sent = await post(agent, `${TF}/email/send`, {});
+        expect(sent.status).toBe(200);
+        expect(sent.body.sent).toBe(true);
+        expect(sent.body.emailHint).toMatch(/\*\*\*/);
+        expect(sent.body.resendAfter).toBe(60);
+        const code = lastCode();
+        expect(JSON.stringify(sent.body)).not.toContain(code);
+        const stored = await User.findById(user._id).select('+twoFactor.email.codePurpose');
+        expect(stored.twoFactor.email.codePurpose).toBe('manage');
+        const again = await post(agent, `${TF}/email/send`, {});
+        expect(again.status).toBe(429);
+        expect(again.body.resendAfter).toBeGreaterThan(0);
+        // Hourly cap
+        await User.updateOne(
+          { _id: user._id },
+          { $set: { 'twoFactor.email.sentAt': new Date(Date.now() - 120000), 'twoFactor.email.sendTimes': Array.from({ length: 5 }, () => new Date()) } }
+        );
+        expect((await post(agent, `${TF}/email/send`, {})).status).toBe(429);
+      });
+
+      it('is refused for platform_admin, when email is off, and for borrowers', async () => {
+        const admin = await newUser('platform_admin');
+        const { agent } = await enrolApp(admin);
+        await seedEmailOn(admin);
+        sendEmail.mockClear();
+        expect((await post(agent, `${TF}/email/send`, {})).status).toBe(400);
+        const appOnly = await newUser();
+        const a = await enrolApp(appOnly);
+        expect((await post(a.agent, `${TF}/email/send`, {})).status).toBe(400);
+        expect(emailsTo().filter((m) => m.subject === 'Your NdalamaHub verification code')).toHaveLength(0);
+        const header = await authHeader(fx.borrowerA);
+        expect((await request(app).post(`${TF}/email/send`).set(header).send({})).status).toBe(403);
+        expect((await request(app).post(`${TF}/email/send`).send({})).status).toBe(401);
+      });
+
+      it('a sign_in code is refused by /disable, a manage code is accepted', async () => {
+        const user = await newUser();
+        const { agent } = await enrolEmailUser(user);
+        await seedCode(user, '123456', 'sign_in');
+        const refused = await post(agent, `${TF}/disable`, { password: PASSWORD, method: 'email', code: '123456' });
+        expect(refused.status).toBe(400);
+        await seedCode(user, '123456', 'manage');
+        const ok = await post(agent, `${TF}/disable`, { password: PASSWORD, method: 'email', code: '123456' });
+        expect(ok.status).toBe(200);
+        expect(ok.body.disabled).toBe(true);
+      });
+    });
+
+    describe('failed second step', () => {
+      it('audits with stage two_factor and emails the user once per window', async () => {
+        const user = await newUser();
+        const { secret } = await enrolApp(user);
+        await resetStep(user);
+        sendEmail.mockClear();
+        const a = (await login(user)).agent;
+        const bad = wrongCodeFor(secret);
+        for (let i = 0; i < 3; i += 1) {
+          expect((await post(a, `${BASE}/login/two-factor`, { method: 'app', code: bad })).status).toBe(401);
+        }
+        const rows = await AuditLog.find({ entityId: user._id, action: 'auth.sign_in_failed', 'meta.stage': 'two_factor' });
+        expect(rows).toHaveLength(1);
+        expect(rows[0].meta.method).toBe('app');
+        const notices = emailsTo().filter((m) => /used a wrong code/.test(m.subject));
+        expect(notices).toHaveLength(1);
+        expect(notices[0].to).toBe(user.email);
+        expect(notices[0].html).toMatch(/password was entered correctly but the sign-in code was wrong/);
+        expect(notices[0].html).not.toContain(bad);
+      });
+
+      it('locks for the day after 20 failures, even with the right code', async () => {
+        const user = await newUser();
+        const { secret } = await enrolApp(user);
+        await resetStep(user);
+        const a = (await login(user)).agent;
+        for (let i = 0; i < 20; i += 1) {
+          const r = await post(a, `${BASE}/login/two-factor`, { method: 'app', code: wrongCodeFor(secret) });
+          expect(r.status).toBe(401);
+          core.refundAttempt(user._id); // keep the 15-minute limiter out of the way
+        }
+        const locked = await post(a, `${BASE}/login/two-factor`, { method: 'app', code: codeNow(secret) });
+        expect(locked.status).toBe(429);
+        expect(locked.body.code).toBe('TWO_FACTOR_LOCKED');
+      });
+    });
+
+    describe('key present but wrong', () => {
+      it('gives 503 without spending attempts, and recovery codes still work', async () => {
+        const user = await newUser();
+        const { secret, recoveryCodes } = await enrolApp(user);
+        await resetStep(user);
+        const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          process.env.TWO_FACTOR_ENC_KEY = crypto.randomBytes(32).toString('base64');
+          const a = (await login(user)).agent;
+          for (let i = 0; i < 7; i += 1) {
+            const r = await post(a, `${BASE}/login/two-factor`, { method: 'app', code: codeNow(secret) });
+            expect(r.status).toBe(503);
+            expect(r.body.code).toBe('TWO_FACTOR_UNAVAILABLE');
+          }
+          const logged = errSpy.mock.calls.map((c) => c.join(' ')).join('\n');
+          expect(logged).toMatch(/TWO_FACTOR_ENC_KEY cannot decrypt stored secrets/);
+          expect(logged).not.toContain(secret);
+          const rec = await post(a, `${BASE}/login/two-factor`, { recoveryCode: recoveryCodes[0] });
+          expect(rec.status).toBe(200);
+        } finally {
+          process.env.TWO_FACTOR_ENC_KEY = TEST_KEY;
+          errSpy.mockRestore();
+        }
+      });
+    });
+
+    describe('races', () => {
+      it('parallel enables of both methods hand out only one working set of codes', async () => {
+        const user = await newUser();
+        const { agent } = await login(user);
+        const setup = await post(agent, `${TF}/app/setup`, { password: PASSWORD });
+        await post(agent, `${TF}/email/setup`, { password: PASSWORD });
+        const emailCode = lastCode();
+        const [r1, r2] = await Promise.all([
+          post(agent, `${TF}/app/enable`, { code: codeNow(setup.body.secret) }),
+          post(agent, `${TF}/email/enable`, { code: emailCode })
+        ]);
+        expect(r1.status).toBe(200);
+        expect(r2.status).toBe(200);
+        const sets = [r1, r2].map((r) => r.body.recoveryCodes).filter(Boolean);
+        expect(sets).toHaveLength(1);
+        const db = await User.findById(user._id).select('+twoFactor.recoveryCodes');
+        expect([...db.twoFactor.recoveryCodes].sort()).toEqual(sets[0].map(hashRecoveryCode).sort());
+        expect(db.twoFactor.app.enabled && db.twoFactor.email.enabled).toBe(true);
+      });
+
+      it('parallel use of one app code lets only one sign-in through', async () => {
+        const user = await newUser();
+        const { secret } = await enrolApp(user);
+        await resetStep(user);
+        const a = (await login(user)).agent;
+        const b = (await login(user)).agent;
+        const code = codeNow(secret);
+        const results = await Promise.all([
+          post(a, `${BASE}/login/two-factor`, { method: 'app', code }),
+          post(b, `${BASE}/login/two-factor`, { method: 'app', code })
+        ]);
+        expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
+      });
+
+      it('parallel use of one email code lets only one sign-in through', async () => {
+        const user = await newUser();
+        await enrolEmailUser(user);
+        await clearCooldown(user);
+        const a = (await login(user)).agent;
+        const b = (await login(user)).agent;
+        expect((await post(a, `${BASE}/login/two-factor/email`, {})).status).toBe(200);
+        const code = lastCode();
+        const results = await Promise.all([
+          post(a, `${BASE}/login/two-factor`, { method: 'email', code }),
+          post(b, `${BASE}/login/two-factor`, { method: 'email', code })
+        ]);
+        expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
+      });
+    });
+
+    describe('regenerating recovery codes', () => {
+      it('writes an audit row and emails the user', async () => {
+        const user = await newUser();
+        const { agent, secret } = await enrolApp(user);
+        await resetStep(user);
+        sendEmail.mockClear();
+        const fresh = await post(agent, `${TF}/recovery-codes`, { password: PASSWORD, code: totp.codeAt(secret, currentStep() + 1) });
+        expect(fresh.status).toBe(200);
+        const rows = await AuditLog.find({ entityId: user._id, action: 'user.recovery_codes_regenerated' });
+        expect(rows).toHaveLength(1);
+        expect(JSON.stringify(rows[0].toObject())).not.toContain(fresh.body.recoveryCodes[0]);
+        const notices = emailsTo().filter((m) => /New recovery codes/.test(m.subject));
+        expect(notices).toHaveLength(1);
+        expect(notices[0].to).toBe(user.email);
+      });
+    });
+
+    describe('pending sign-in and protected routes', () => {
+      it('a protected non-auth route is 401 while the second step is pending', async () => {
+        const user = await newUser();
+        await enrolApp(user);
+        const pending = request.agent(app);
+        const first = await login(user, pending);
+        expect(first.res.body.twoFactorRequired).toBe(true);
+        expect((await get(pending, '/api/loans')).status).toBe(401);
+      });
+    });
+
+    describe('nothing sensitive is logged', () => {
+      it('keeps secrets, codes and hashes out of console output across enrol, sign-in and regenerate', async () => {
+        const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+        const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+          const user = await newUser();
+          const { agent, secret, recoveryCodes } = await enrolApp(user);
+          await resetStep(user);
+          const b = (await login(user)).agent;
+          await post(b, `${BASE}/login/two-factor`, { method: 'app', code: wrongCodeFor(secret) });
+          const ok = await post(b, `${BASE}/login/two-factor`, { method: 'app', code: codeNow(secret) });
+          expect(ok.status).toBe(200);
+          const fresh = await post(agent, `${TF}/recovery-codes`, { password: PASSWORD, code: recoveryCodes[0] });
+          expect(fresh.status).toBe(200);
+          const stored = await User.findById(user._id).select('+twoFactor.recoveryCodes +twoFactor.app.secret');
+          const needles = [
+            secret, ...recoveryCodes, ...fresh.body.recoveryCodes,
+            ...recoveryCodes.map(hashRecoveryCode), ...fresh.body.recoveryCodes.map(hashRecoveryCode),
+            stored.twoFactor.app.secret, codeNow(secret)
+          ];
+          const out = [logSpy, errSpy, warnSpy].flatMap((s) => s.mock.calls.map((c) => c.map(String).join(' '))).join('\n');
+          needles.forEach((needle) => expect(out).not.toContain(needle));
+          const rows = JSON.stringify((await AuditLog.find({ entityId: user._id })).map((r) => r.toObject()));
+          needles.forEach((needle) => expect(rows).not.toContain(needle));
+        } finally {
+          logSpy.mockRestore();
+          errSpy.mockRestore();
+          warnSpy.mockRestore();
+        }
+      });
+    });
+  });
 });

@@ -235,7 +235,9 @@ const TWO_FACTOR_METHOD_LABEL = { app: 'authenticator app', email: 'email code',
 function twoFactorCode(user, code, lenderName, purpose) {
   const reason = purpose === 'enable'
     ? 'turn on email codes for your account'
-    : 'sign in to your account';
+    : purpose === 'manage'
+      ? 'confirm a change to your two-factor settings'
+      : 'sign in to your account';
   const where = lenderName ? `${escapeHtmlAttr(lenderName)} on NdalamaHub` : 'NdalamaHub';
   return {
     subject: 'Your NdalamaHub verification code',
@@ -272,6 +274,27 @@ function twoFactorRecoveryCodeUsed(user, codesLeft) {
   };
 }
 
+function twoFactorFailedSecondStep(user) {
+  return {
+    subject: 'A sign-in to your NdalamaHub account used a wrong code',
+    html: layout('Wrong sign-in code', `
+      <p>Hi ${user.firstName},</p>
+      <p>Your password was entered correctly but the sign-in code was wrong. If this wasn't you, change your password now.</p>
+    `)
+  };
+}
+
+function twoFactorRecoveryCodesRegenerated(user) {
+  return {
+    subject: 'New recovery codes were made for your NdalamaHub account',
+    html: layout('New recovery codes', `
+      <p>Hi ${user.firstName},</p>
+      <p>New recovery codes were made for your NdalamaHub account. Your old recovery codes no longer work.</p>
+      <p>If this was not you, change your password now and tell your administrator.</p>
+    `)
+  };
+}
+
 module.exports = {
   passwordReset,
   accountInvite,
@@ -287,5 +310,7 @@ module.exports = {
   subscriptionNotice,
   twoFactorCode,
   twoFactorMethodChanged,
-  twoFactorRecoveryCodeUsed
+  twoFactorRecoveryCodeUsed,
+  twoFactorFailedSecondStep,
+  twoFactorRecoveryCodesRegenerated
 };

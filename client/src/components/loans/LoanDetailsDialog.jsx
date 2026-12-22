@@ -17,6 +17,7 @@ import { formatCurrency, formatDate, formatTerm } from '@/lib/format';
 import { PrepaymentDialog } from './PrepaymentDialog';
 import PaymentHistoryDialog from './PaymentHistoryDialog';
 import { RecordPaymentDialog } from './RecordPaymentDialog';
+import LoanHistorySection from './LoanHistorySection';
 
 const COLLATERAL_TYPE_LABELS = {
   vehicle: 'Vehicle',
@@ -280,6 +281,8 @@ export function LoanDetailsDialog({ loan, open, onClose, onUpdate }) {
   const userCanApprove = canApproveLoanForLoan(currentUser, loan);
   const userCanDisburse = currentUser && canDisburseLoan(currentUser.role);
   const isLenderStaff = currentUser && ['platform_admin', 'lender_admin', 'lender_officer'].includes(currentUser.role);
+  // The history endpoint is open to lender_admin and lender_officer only.
+  const canSeeHistory = currentUser && ['lender_admin', 'lender_officer'].includes(currentUser.role);
 
   const collateralRecords = loan.collateral || [];
   const nonRejectedCollateral = collateralRecords.filter((c) => c.status !== 'rejected');
@@ -523,6 +526,8 @@ export function LoanDetailsDialog({ loan, open, onClose, onUpdate }) {
                 </div>
               </Section>
             )}
+
+            {canSeeHistory && <LoanHistorySection loanId={loan._id} />}
           </div>
 
           {/* Action Buttons */}

@@ -1,3 +1,21 @@
+# 2026-12-22 (audit log: who changed what, on branch `build/audit-log`)
+
+- **Scope**: a new append-only `AuditLog` collection, kept beside `BillingAuditLog`. It answers "who did this" for the lender side. Built to `docs/build/audit-and-login-security/plan.md` (Part A, units A1 to A6). Not yet deployed.
+- **What is recorded**:
+  - Loans: creation, approval, rejection, disbursement, default, repayments (entered amount and applied amount both kept), prepayments, early settlement, rollover, overdue marking and repair closures.
+  - Products and collateral.
+  - Users: role, status, password changes and resets, invites and deletes.
+  - Applications: approve and reject.
+  - Lending rules.
+  - Staff sign-in, both success and failure.
+- **Personal data**: for NRC, phone, email, address and names, the log stores only the field name that changed. It never stores passwords, tokens, codes or keys.
+- **Typed text**: notes (approval, rejection, default reasons) and collateral text fields are recorded only as changed (field name in `changedFields`, or `meta.noteAdded`), never their text, because they can hold personal data such as an NRC and the log is append-only. The Activity tab shows "A note was added" and the export column is "Note added".
+- **Failure handling**: entries are written after the change saves. A failed write never fails the request. It logs an error and sends a Telegram alert to the platform owner, at most once per 10 minutes.
+- **Reading**: `lender_admin` reads and exports their own lender's log at Settings > Activity. `lender_officer` sees the history of loans they can open. Employer roles and borrowers see nothing.
+- **History starts at deploy**: nothing is back-filled, so earlier changes do not appear.
+- **Append-only is app-enforced only**: someone with direct database access could still alter the collection.
+- **Verified**: server suite 56 suites, 705 tests passing. Client lint, build and tests passing.
+
 # 2026-12-21 (security hotfix: user seniority and product tenancy; branch `hotfix/user-seniority-and-product-tenancy`)
 
 - **Users**: the user write routes checked the company but not seniority, so staff could change the password, email, role or status of someone senior to them in the same company, or delete them. New `canModifyUser()` in `server/routes/users.js` requires the target's role to be at or below the caller's. It covers status, password, profile, invite, admin reset and delete. Reads are unchanged, and peers can still manage each other.

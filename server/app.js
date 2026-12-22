@@ -88,6 +88,7 @@ app.use('/api/subscriptions', subscriptionRoutes);
 app.use('/api/collateral', collateralRoutes);
 app.use('/api/public', publicIntakeRoutes);
 app.use('/api/customer-applications', customerApplicationRoutes);
+app.use('/api/audit-logs', require('./routes/auditLogs'));
 app.use('/api/billing/lipila', lipilaBillingRoutes);
 
 // Health check endpoint

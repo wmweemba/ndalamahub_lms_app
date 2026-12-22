@@ -25,6 +25,17 @@ const {
 const ExcelJS = require('exceljs');
 const { sendEmail } = require('../utils/email');
 const emailTemplates = require('../utils/emailTemplates');
+const { logAudit, snapshotLoan } = require('../utils/auditLog');
+
+// lenderCompany may be populated on some routes; the audit row wants the id.
+const lenderIdOf = (loan) => loan.lenderCompany?._id || loan.lenderCompany;
+// Compact installment view for audit meta (amounts and statuses only).
+const scheduleView = (loan) => (loan.repaymentSchedule || []).map(i => ({
+  installmentNumber: i.installmentNumber,
+  amount: i.amount,
+  paidAmount: i.paidAmount || 0,
+  status: i.status
+}));
 
 /**
  * Approval authority for /approve and /reject (Phase 19). A loan is "direct"
@@ -549,6 +560,11 @@ router.post('/', requireAuth, authorize('borrower'), async (req, res) => {
     
     await loan.save();
 
+    await logAudit({
+      req, action: 'loan.created', entityType: 'loan', entityId: loan._id, loan: loan._id,
+      lenderCompany: lenderIdOf(loan), before: null, after: snapshotLoan(loan)
+    });
+
     // Populate references for response
     await loan.populate([
       { path: 'applicant', select: 'firstName lastName email employeeId department' },
@@ -621,12 +637,19 @@ router.put('/:id/approve', requireAuth, authorize('employer_hr', 'employer_admin
     }
 
     // Update loan status
+    const beforeSnapshot = snapshotLoan(loan);
     loan.status = 'approved';
     loan.approvedBy = req.user.id;
     loan.approvedAt = new Date();
     if (approvalNotes) loan.approvalNotes = approvalNotes;
 
     await loan.save();
+
+    await logAudit({
+      req, action: 'loan.approved', entityType: 'loan', entityId: loan._id, loan: loan._id,
+      lenderCompany: lenderIdOf(loan), before: beforeSnapshot, after: snapshotLoan(loan),
+      reason: approvalNotes
+    });
 
     if (loan.applicant) {
       void sendEmail({ to: loan.applicant.email, ...emailTemplates.loanApproved(loan.applicant, loan) });
@@ -701,12 +724,19 @@ router.put('/:id/reject', requireAuth, authorize('employer_hr', 'employer_admin'
     }
 
     // Update loan status
+    const beforeSnapshot = snapshotLoan(loan);
     loan.status = 'rejected';
     loan.approvedBy = req.user.id;
     loan.approvedAt = new Date();
     loan.approvalNotes = approvalNotes;
 
     await loan.save();
+
+    await logAudit({
+      req, action: 'loan.rejected', entityType: 'loan', entityId: loan._id, loan: loan._id,
+      lenderCompany: lenderIdOf(loan), before: beforeSnapshot, after: snapshotLoan(loan),
+      reason: approvalNotes
+    });
 
     if (loan.applicant) {
       void sendEmail({ to: loan.applicant.email, ...emailTemplates.loanRejected(loan.applicant, loan, approvalNotes) });
@@ -783,6 +813,7 @@ router.put('/:id/disburse', requireAuth, authorize('lender_admin'), async (req, 
     }
 
     // Update loan status to active after disbursement
+    const beforeSnapshot = snapshotLoan(loan);
     loan.status = 'active';
     loan.disbursedBy = req.user.id;
     loan.disbursedAt = new Date();
@@ -795,6 +826,12 @@ router.put('/:id/disburse', requireAuth, authorize('lender_admin'), async (req, 
       : loan.endDate;
 
     await loan.save();
+
+    await logAudit({
+      req, action: 'loan.disbursed', entityType: 'loan', entityId: loan._id, loan: loan._id,
+      lenderCompany: lenderIdOf(loan), before: beforeSnapshot, after: snapshotLoan(loan),
+      meta: { disbursementMethod: disbursementMethod || loan.disbursementMethod || null }
+    });
 
     if (loan.applicant) {
       void sendEmail({ to: loan.applicant.email, ...emailTemplates.loanDisbursed(loan.applicant, loan) });
@@ -865,11 +902,18 @@ router.put('/:id/default', requireAuth, authorize('lender_admin'), async (req, r
       });
     }
 
+    const beforeSnapshot = snapshotLoan(loan);
     loan.status = 'defaulted';
     loan.notes = loan.notes || [];
     loan.notes.push({ user: req.user.id, message: `Manually marked defaulted: ${reason}` });
 
     await loan.save();
+
+    await logAudit({
+      req, action: 'loan.defaulted', entityType: 'loan', entityId: loan._id, loan: loan._id,
+      lenderCompany: lenderIdOf(loan), before: beforeSnapshot, after: snapshotLoan(loan),
+      reason
+    });
 
     res.json({
       success: true,
@@ -972,6 +1016,8 @@ router.put('/:id/repayment', requireAuth, authorize('lender_admin', 'lender_offi
     }
 
     // Update installment with payment details
+    const beforeSnapshot = snapshotLoan(loan);
+    const paidBefore = installment.paidAmount || 0;
     installment.paidAmount += parseFloat(amount);
     installment.paidAt = new Date();
     installment.paymentDate = new Date(paymentDate);
@@ -1001,6 +1047,21 @@ router.put('/:id/repayment', requireAuth, authorize('lender_admin', 'lender_offi
     }
 
     await loan.save();
+
+    await logAudit({
+      req, action: 'loan.repayment_recorded', entityType: 'loan', entityId: loan._id, loan: loan._id,
+      lenderCompany: lenderIdOf(loan), before: beforeSnapshot, after: snapshotLoan(loan),
+      meta: {
+        installmentNumber: installment.installmentNumber,
+        amountEntered: parseFloat(amount),
+        amountApplied: Math.round(((installment.paidAmount || 0) - paidBefore) * 100) / 100,
+        paymentDate: installment.paymentDate,
+        paymentMethod,
+        referenceNumber: installment.referenceNumber,
+        installmentPaidBefore: paidBefore,
+        installmentPaidAfter: installment.paidAmount
+      }
+    });
 
     res.json({
       success: true,
@@ -1134,6 +1195,9 @@ router.post('/:id/prepayment', requireAuth, authorize('lender_admin', 'lender_of
       });
     }
 
+    const beforeSnapshot = snapshotLoan(loan);
+    const installmentsBefore = scheduleView(loan);
+
     // Get balances before prepayment
     const beforeBalance = loan.calculateRemainingBalance();
     const beforeInterest = loan.calculateAccruedInterest();
@@ -1161,6 +1225,17 @@ router.post('/:id/prepayment', requireAuth, authorize('lender_admin', 'lender_of
 
     // Save loan with prepayment and new schedule
     await loan.save();
+
+    await logAudit({
+      req, action: 'loan.prepayment_recorded', entityType: 'loan', entityId: loan._id, loan: loan._id,
+      lenderCompany: lenderIdOf(loan), before: beforeSnapshot, after: snapshotLoan(loan),
+      meta: {
+        amount: parseFloat(amount),
+        allocationStrategy,
+        installmentsBefore,
+        installmentsAfter: scheduleView(loan)
+      }
+    });
 
     // Get balances after prepayment
     const afterBalance = loan.calculateRemainingBalance();
@@ -1260,6 +1335,7 @@ router.post('/:id/early-settlement', requireAuth, authorize('lender_admin', 'len
     const settlement = loan.calculateEarlySettlementAmount(proposedDate);
 
     // Record settlement
+    const beforeSnapshot = snapshotLoan(loan);
     loan.earlySettlement = {
       settled: true,
       settlementDate: proposedDate,
@@ -1285,6 +1361,16 @@ router.post('/:id/early-settlement', requireAuth, authorize('lender_admin', 'len
     });
 
     await loan.save();
+
+    await logAudit({
+      req, action: 'loan.settled_early', entityType: 'loan', entityId: loan._id, loan: loan._id,
+      lenderCompany: lenderIdOf(loan), before: beforeSnapshot, after: snapshotLoan(loan),
+      meta: {
+        settlementAmount: loan.earlySettlement.settlementAmount,
+        settlementDate: loan.earlySettlement.settlementDate,
+        paymentReference: paymentReference || null
+      }
+    });
 
     res.json({
       success: true,

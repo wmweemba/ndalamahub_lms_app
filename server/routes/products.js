@@ -9,6 +9,7 @@ const {
   canReadProduct,
   companyLenderId
 } = require('../utils/tenantScope');
+const { logAudit, snapshotProduct } = require('../utils/auditLog');
 
 /** Access check for product-probing endpoints (eligibility/fees/schedule).
  * canReadProduct handles platform admin and lender-side; employer-side and
@@ -219,6 +220,16 @@ router.post('/', requireAuth, authorize(['platform_admin', 'lender_admin']), asy
     
     const product = new LoanProduct(productData);
     await product.save();
+
+    await logAudit({
+      req,
+      lenderCompany: product.company,
+      action: 'product.created',
+      entityType: 'product',
+      entityId: product._id,
+      before: null,
+      after: snapshotProduct(product)
+    });
     
     const populatedProduct = await LoanProduct.findById(product._id)
       .populate('company', 'name type')
@@ -273,10 +284,21 @@ router.put('/:id', requireAuth, authorize(['platform_admin', 'lender_admin']), a
     // Update fields. Ownership is fixed at creation: without this, a
     // lender_admin could move a product into another lender's tenant.
     const { _id, company, createdBy, ...updates } = req.body;
+    const before = snapshotProduct(product);
     Object.assign(product, updates);
     product.updatedBy = req.user.id;
     
     await product.save();
+
+    await logAudit({
+      req,
+      lenderCompany: product.company,
+      action: 'product.updated',
+      entityType: 'product',
+      entityId: product._id,
+      before,
+      after: snapshotProduct(product)
+    });
     
     const updatedProduct = await LoanProduct.findById(product._id)
       .populate('company', 'name type')
@@ -330,9 +352,20 @@ router.delete('/:id', requireAuth, authorize(['platform_admin', 'lender_admin'])
     }
     
     // Soft delete by setting isActive to false
+    const before = snapshotProduct(product);
     product.isActive = false;
     product.updatedBy = req.user.id;
     await product.save();
+
+    await logAudit({
+      req,
+      lenderCompany: product.company,
+      action: 'product.deactivated',
+      entityType: 'product',
+      entityId: product._id,
+      before,
+      after: snapshotProduct(product)
+    });
     
     res.json({
       success: true,

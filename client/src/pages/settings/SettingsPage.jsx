@@ -6,12 +6,14 @@ import CompanySettings from '@/components/settings/CompanySettings';
 import PlatformOverview from '@/components/settings/PlatformOverview';
 import SubscriptionManagement from '@/components/settings/SubscriptionManagement';
 import LenderSubscriptionPanel from '@/components/billing/LenderSubscriptionPanel';
+import ActivityLog from '@/components/settings/ActivityLog';
 import {
   Users,
   Building2,
   Settings as SettingsIcon,
   CreditCard,
   Wallet,
+  History,
   ChevronLeft,
   ChevronRight
 } from 'lucide-react';
@@ -72,6 +74,13 @@ export default function SettingsPage() {
       exactRole: 'lender_admin'
     },
     {
+      id: 'activity',
+      label: 'Activity',
+      icon: History,
+      description: 'Who changed what, and when',
+      exactRole: ['lender_admin', 'platform_admin']
+    },
+    {
       id: 'billing',
       label: 'Billing',
       icon: CreditCard,
@@ -82,7 +91,11 @@ export default function SettingsPage() {
 
   const isTabAvailable = (tab) => {
     if (tab.hiddenForRoles?.includes(currentUser?.role)) return false;
-    return tab.exactRole ? currentUser?.role === tab.exactRole : hasPermission(tab.requiredRole);
+    if (tab.exactRole) {
+      const roles = Array.isArray(tab.exactRole) ? tab.exactRole : [tab.exactRole];
+      return roles.includes(currentUser?.role);
+    }
+    return hasPermission(tab.requiredRole);
   };
 
   const availableTabs = tabs.filter(isTabAvailable);
@@ -107,6 +120,8 @@ export default function SettingsPage() {
         return <SubscriptionManagement />;
       case 'subscription':
         return <LenderSubscriptionPanel />;
+      case 'activity':
+        return <ActivityLog />;
       case 'users':
       default:
         return <UserManagement />;

@@ -13,6 +13,7 @@
 
 const mongoose = require('mongoose');
 const Loan = require('../models/Loan');
+const { logAudit, snapshotLoan } = require('./auditLog');
 
 const OPEN_STATUSES = ['active', 'in_arrears'];
 
@@ -32,6 +33,13 @@ async function closeRepaidRolledLoans({ confirmed = false } = {}) {
         { $set: { status: 'completed' } }
       );
       closed += result.modifiedCount;
+      if (result.modifiedCount === 1) {
+        await logAudit({
+          source: 'system', action: 'loan.closed_by_repair', entityType: 'loan', entityId: loan._id, loan: loan._id,
+          lenderCompany: loan.lenderCompany, before: snapshotLoan(loan),
+          after: { ...snapshotLoan(loan), status: 'completed' }
+        });
+      }
     }
   }
 

@@ -7,7 +7,7 @@ This file describes **current reality only**: what the app is, how to work in it
 - Area detail loads automatically from `.claude/rules/` when you touch matching files: `billing.md`, `auth.md`, `tenancy.md`, `frontend.md`.
 - The full previous version of this file, including its dated state log, is preserved verbatim at `docs/history/CLAUDE-2026-10-21.md` (indexed in `docs/history/README.md`).
 
-**Last updated:** 2026-12-17
+**Last updated:** 2026-12-22
 
 ---
 
@@ -78,6 +78,7 @@ All findings from `docs/AUDIT_REPORT.md` are fixed (Phases 01–11). The last NS
 - Users with any loan history are **deactivated, never hard-deleted**. Login rejects inactive users with the generic failure message.
 - List endpoints validate filter values (e.g. `status` against the schema enum) and return 400, not a cast 500.
 - Ticket creation alerts the platform owner by email and Telegram.
+- Changes to loans, products, collateral, users and lending rules are written to the append-only `AuditLog` after they save (never failing the request). New routes that change these must call `logAudit` (`server/utils/auditLog.js`); detail in `.claude/rules/tenancy.md`.
 
 ## 7. Multi-tenancy
 
